@@ -75,6 +75,7 @@ func main() {
 
 	events := appslack.NewEventsProcessor(karmaService, settingsService, slackClient, slackClient).
 		WithReactions(reactionSettings, reactionState, cfg.MaxKarmaPerAction).
+		WithMentionKarma(reactionSettings, slackClient).
 		WithEventClaims(persistence.NewDynamoEventClaims(dynamoClient, cfg.KarmaTable))
 	if workspaceRepo != nil {
 		events.WithInstallationRemover(workspaceRepo)

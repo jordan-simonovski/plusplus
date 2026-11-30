@@ -105,3 +105,20 @@ func DedupeKarmaSegments(segments []KarmaSegment) []KarmaSegment {
 	}
 	return out
 }
+
+// userMentionRegexp matches <@USER>, with the |label older Slack clients add.
+var userMentionRegexp = regexp.MustCompile(`<@([A-Z0-9]+)(?:\|[^>]*)?>`)
+
+// ParseUserMentions returns the users a message mentions, each once, in order of first
+// mention. User groups, @here and @channel are not people and are left out.
+func ParseUserMentions(text string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, m := range userMentionRegexp.FindAllStringSubmatch(text, -1) {
+		if !seen[m[1]] {
+			seen[m[1]] = true
+			out = append(out, m[1])
+		}
+	}
+	return out
+}

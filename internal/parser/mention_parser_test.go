@@ -211,3 +211,14 @@ func firstUserMention(text string) (mention, bool) {
 	}
 	return all[0], true
 }
+
+func TestParseUserMentionsListsEachPersonOnce(t *testing.T) {
+	text := "thanks <@U1> and <@W2|sam>, cc <!subteam^S9|team> <!here> <@U1> <#C1|general>"
+	got := ParseUserMentions(text)
+	if len(got) != 2 || got[0] != "U1" || got[1] != "W2" {
+		t.Fatalf("mentions = %v, want [U1 W2]", got)
+	}
+	if got := ParseUserMentions("no one here"); got != nil {
+		t.Fatalf("a message without mentions should give none, got %v", got)
+	}
+}

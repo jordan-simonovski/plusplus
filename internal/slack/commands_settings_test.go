@@ -72,6 +72,16 @@ func (r *recordingReactions) Reset(_ context.Context, _, _ string, workspace boo
 	return "reset", r.err
 }
 
+// MentionKarmaEnabled isn't recorded: the panel reads it on every draw.
+func (r *recordingReactions) MentionKarmaEnabled(context.Context, string, string) (bool, error) {
+	return true, r.err
+}
+
+func (r *recordingReactions) SetMentionKarma(_ context.Context, _, _ string, workspace bool, _, choice string) (string, error) {
+	r.calls = append(r.calls, fmt.Sprintf("mentions workspace=%v %s", workspace, choice))
+	return "mentions set", r.err
+}
+
 func runSettings(t *testing.T, p *CommandsProcessor, text string) (int, string) {
 	t.Helper()
 	body := []byte("team_id=T1&channel_id=C1&user_id=U1&command=%2Fplusplus-settings&text=" + url.QueryEscape(text))
@@ -142,5 +152,35 @@ func TestSettingsEmojiWithoutReactionSettingsShowsUsage(t *testing.T) {
 	p := NewCommandsProcessor(fakeLeaderboardService{}, &recordingSettings{}, "test")
 	if _, text := runSettings(t, p, "emoji"); !strings.Contains(text, "PlusPlus help") {
 		t.Fatalf("got %q, want usage", text)
+	}
+}
+
+func TestSettingsMentionsCommand(t *testing.T) {
+	cases := map[string]struct {
+		text      string
+		err       error
+		wantCalls string
+		wantText  string
+	}{
+		"status":                {text: "mentions", wantText: "Mention karma is on in this channel"},
+		"off for the channel":   {text: "mentions off", wantCalls: "mentions workspace=false off", wantText: "mentions set"},
+		"on for the workspace":  {text: "mentions workspace on", wantCalls: "mentions workspace=true on", wantText: "mentions set"},
+		"a refusal is shown":    {text: "mentions maybe", err: &InputError{Msg: "not a choice"}, wantCalls: "mentions workspace=false maybe", wantText: "not a choice. Example"},
+		"a store error is calm": {text: "mentions off", err: errors.New("dynamo down"), wantCalls: "mentions workspace=false off", wantText: "Mention karma isn't available"},
+		"too many words":        {text: "mentions off please", wantText: "PlusPlus help"},
+		"workspace alone":       {text: "mentions workspace", wantText: "PlusPlus help"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			reactions := &recordingReactions{err: tc.err}
+			p := NewCommandsProcessor(fakeLeaderboardService{}, &recordingSettings{}, "test").WithReactionSettings(reactions)
+			code, text := runSettings(t, p, tc.text)
+			if code != http.StatusOK || !strings.Contains(text, tc.wantText) {
+				t.Fatalf("status %d text %q, want it to contain %q", code, text, tc.wantText)
+			}
+			if got := strings.Join(reactions.calls, ","); got != tc.wantCalls {
+				t.Fatalf("calls %q, want %q", got, tc.wantCalls)
+			}
+		})
 	}
 }

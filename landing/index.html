@@ -72,7 +72,7 @@
         <li class="rule">
           <span class="rule__glyph rule__glyph--plus" aria-hidden="true">🔥</span>
           <h3 class="rule__title">React to award</h3>
-          <p>React to someone's message and they get karma. Stronger emojis give more: 👏&nbsp;+1, 🙌&nbsp;+2, ⭐&nbsp;+3, 🔥&nbsp;+4, 🏆&nbsp;+5. Reacting to a <code>@plusplus @sam ++</code> message gives it to Sam. Changed your mind? Remove the reaction and the karma goes back.</p>
+          <p>React to someone's message and they get karma. Stronger emojis give more: 👏&nbsp;+1, 🙌&nbsp;+2, ⭐&nbsp;+3, 🔥&nbsp;+4, 🏆&nbsp;+5. If the message mentions people, they get it instead: a 🔥 on "thanks @sam" goes to Sam, and so does one on a <code>@plusplus @sam ++</code> message. Changed your mind? Remove the reaction and the karma goes back.</p>
         </li>
         <li class="rule">
           <span class="rule__glyph rule__glyph--minus" aria-hidden="true">🗑️</span>
@@ -144,6 +144,10 @@
         <div class="command">
           <code class="command__name">/plusplus-settings reply_mode thread|channel</code>
           <span class="command__desc">Configure where the bot posts its replies.</span>
+        </div>
+        <div class="command">
+          <code class="command__name">/plusplus-settings mentions [workspace] on|off</code>
+          <span class="command__desc">Choose whether a reaction's karma goes to the people a message mentions or to its author. Workspace admins can add <code>workspace</code> to set it everywhere.</span>
         </div>
         <div class="command">
           <code class="command__name">/plusplus-settings emoji [workspace] &lt;tier&gt; :emoji:</code>

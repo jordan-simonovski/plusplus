@@ -91,6 +91,19 @@ func (p *InteractionsProcessor) HandleInteraction(w http.ResponseWriter, r *http
 				http.Error(w, "failed to update settings", http.StatusInternalServerError)
 				return
 			}
+		case actionMentionKarma:
+			if p.reactions == nil {
+				continue
+			}
+			if value != domain.MentionKarmaOn && value != domain.MentionKarmaOff {
+				notice = domain.MentionKarmaPanelBadChoice
+				continue
+			}
+			if notice, err = p.reactions.SetMentionKarma(ctx, team, channel, false, user, value); err != nil {
+				slog.Error("update mention karma failed", "team", team, "kind", "interaction", "err", err)
+				http.Error(w, "failed to update settings", http.StatusInternalServerError)
+				return
+			}
 		case actionEmojiInput, actionEmojiReset:
 			if p.reactions == nil {
 				continue

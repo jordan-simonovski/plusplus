@@ -201,3 +201,27 @@ func TestCallSurfacesTransportAndDecodeErrors(t *testing.T) {
 		t.Errorf("IsWorkspaceAdmin: %v", err)
 	}
 }
+
+func TestMessageTextReadsTheReactedMessage(t *testing.T) {
+	c := stubSlack(t, func(r *http.Request, body []byte) *http.Response {
+		if r.URL.String() != "https://slack.com/api/reactions.get" {
+			t.Errorf("url = %s", r.URL)
+		}
+		form, _ := url.ParseQuery(string(body))
+		if form.Get("channel") != "C1" || form.Get("timestamp") != "100.1" {
+			t.Errorf("form = %v", form)
+		}
+		return jsonResponse(http.StatusOK, `{"ok":true,"type":"message","message":{"text":"thanks <@U3>","user":"U2"}}`)
+	})
+	text, err := c.MessageText(context.Background(), "C1", "100.1")
+	if err != nil || text != "thanks <@U3>" {
+		t.Fatalf("text = %q, err = %v", text, err)
+	}
+
+	gone := stubSlack(t, func(*http.Request, []byte) *http.Response {
+		return jsonResponse(http.StatusOK, `{"ok":false,"error":"message_not_found"}`)
+	})
+	if _, err := gone.MessageText(context.Background(), "C1", "100.1"); err == nil || !strings.Contains(err.Error(), "message_not_found") {
+		t.Fatalf("a Slack error should be returned, got %v", err)
+	}
+}

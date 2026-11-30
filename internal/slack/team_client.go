@@ -86,3 +86,12 @@ func (c *TeamResolvingClient) IsWorkspaceAdmin(ctx context.Context, teamID, user
 	}
 	return client.IsWorkspaceAdmin(ctx, userID)
 }
+
+// MessageText implements MessageTextFetcher.
+func (c *TeamResolvingClient) MessageText(ctx context.Context, teamID, channelID, messageTS string) (string, error) {
+	client, err := c.apiClient(ctx, teamID)
+	if err != nil {
+		return "", err
+	}
+	return client.MessageText(ctx, channelID, messageTS)
+}

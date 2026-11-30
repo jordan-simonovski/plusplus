@@ -15,6 +15,10 @@ const maxEmojisPerTier = 10
 type ReactionOverridesStore interface {
 	GetReactionOverrides(ctx context.Context, teamID, channelID string) (channel, workspace domain.TierOverrides, err error)
 	SetReactionOverrides(ctx context.Context, teamID, channelID string, workspace bool, actorUserID string, overrides domain.TierOverrides) error
+	// GetMentionKarma returns the stored mention karma choices, empty where none was made.
+	GetMentionKarma(ctx context.Context, teamID, channelID string) (channel, workspace string, err error)
+	// SetMentionKarma stores a choice for the channel, or the workspace; empty clears it.
+	SetMentionKarma(ctx context.Context, teamID, channelID string, workspace bool, actorUserID, choice string) error
 }
 
 // WorkspaceAdminChecker reports whether a user is a workspace admin or owner.
@@ -31,10 +35,10 @@ func inputErr(format string, args ...any) error {
 	return &InputError{Msg: fmt.Sprintf(format, args...)}
 }
 
-// ReactionSettingsService resolves and edits the emoji -> karma tier maps.
-// Channel overrides win over workspace overrides, which win over the defaults.
-// Anyone can change a channel's emojis (like reply mode and snark); workspace-wide
-// changes need a workspace admin or owner when an admin checker is set.
+// ReactionSettingsService resolves and edits the emoji -> karma tier maps and the
+// mention karma switch. Channel choices win over workspace ones, which win over the
+// defaults. Anyone can change a channel's settings (like reply mode and snark);
+// workspace-wide changes need a workspace admin or owner when an admin checker is set.
 type ReactionSettingsService struct {
 	store  ReactionOverridesStore
 	admins WorkspaceAdminChecker
@@ -44,13 +48,13 @@ func NewReactionSettingsService(store ReactionOverridesStore) *ReactionSettingsS
 	return &ReactionSettingsService{store: store}
 }
 
-// WithAdminCheck restricts workspace-wide emoji changes to workspace admins and owners.
+// WithAdminCheck restricts workspace-wide changes to workspace admins and owners.
 func (s *ReactionSettingsService) WithAdminCheck(admins WorkspaceAdminChecker) *ReactionSettingsService {
 	s.admins = admins
 	return s
 }
 
-func (s *ReactionSettingsService) requireAdmin(ctx context.Context, teamID, userID string, workspace bool) error {
+func (s *ReactionSettingsService) requireAdmin(ctx context.Context, teamID, userID string, workspace bool, what string) error {
 	if !workspace || s.admins == nil {
 		return nil
 	}
@@ -59,7 +63,7 @@ func (s *ReactionSettingsService) requireAdmin(ctx context.Context, teamID, user
 		return err
 	}
 	if !ok {
-		return inputErr("only workspace admins can change emojis for the whole workspace. You can still change them for this channel")
+		return inputErr("only workspace admins can change %s for the whole workspace. You can still change it for this channel", what)
 	}
 	return nil
 }
@@ -100,7 +104,7 @@ func (s *ReactionSettingsService) SetTier(ctx context.Context, teamID, channelID
 		}
 		emojis = append(emojis, emoji)
 	}
-	if err := s.requireAdmin(ctx, teamID, actorUserID, workspace); err != nil {
+	if err := s.requireAdmin(ctx, teamID, actorUserID, workspace, "emojis"); err != nil {
 		return "", err
 	}
 
@@ -133,7 +137,7 @@ func (s *ReactionSettingsService) SetTier(ctx context.Context, teamID, channelID
 }
 
 func (s *ReactionSettingsService) Reset(ctx context.Context, teamID, channelID string, workspace bool, actorUserID string) (string, error) {
-	if err := s.requireAdmin(ctx, teamID, actorUserID, workspace); err != nil {
+	if err := s.requireAdmin(ctx, teamID, actorUserID, workspace, "emojis"); err != nil {
 		return "", err
 	}
 	if err := s.store.SetReactionOverrides(ctx, teamID, channelID, workspace, actorUserID, domain.TierOverrides{}); err != nil {
@@ -143,6 +147,35 @@ func (s *ReactionSettingsService) Reset(ctx context.Context, teamID, channelID s
 		return "Karma reactions reset to the defaults for this workspace. Channels with their own emojis keep them.", nil
 	}
 	return "Karma reactions in this channel now follow the workspace settings.", nil
+}
+
+// MentionKarmaEnabled reports whether a reaction to a message that mentions people
+// credits them instead of the author in this channel.
+func (s *ReactionSettingsService) MentionKarmaEnabled(ctx context.Context, teamID, channelID string) (bool, error) {
+	channel, workspace, err := s.store.GetMentionKarma(ctx, teamID, channelID)
+	if err != nil {
+		return false, err
+	}
+	return domain.MentionKarmaEnabled(channel, workspace), nil
+}
+
+// SetMentionKarma turns mention karma on or off for the channel (or workspace);
+// "default" drops the choice so the channel follows the workspace again.
+func (s *ReactionSettingsService) SetMentionKarma(ctx context.Context, teamID, channelID string, workspace bool, actorUserID, choice string) (string, error) {
+	switch choice {
+	case domain.MentionKarmaOn, domain.MentionKarmaOff:
+	case "default":
+		choice = ""
+	default:
+		return "", &InputError{Msg: domain.MentionKarmaBadChoice}
+	}
+	if err := s.requireAdmin(ctx, teamID, actorUserID, workspace, "mention karma"); err != nil {
+		return "", err
+	}
+	if err := s.store.SetMentionKarma(ctx, teamID, channelID, workspace, actorUserID, choice); err != nil {
+		return "", err
+	}
+	return domain.FormatMentionKarmaChanged(choice, workspace), nil
 }
 
 func verb(tier int) string {
