@@ -54,9 +54,10 @@ attached with `With…` methods in `cmd/server/main.go`.
 
 Reactions take the same route through `handleReaction`, with per-reactor state in
 `DynamoReactionStore` so that removing a reaction undoes exactly what adding it gave.
-A reaction credits the people a typed karma message credited, otherwise the people the
-message mentions (mention karma, read with `reactions.get` and switchable per channel or
-workspace), otherwise its author. See `reactionTargets`.
+A reaction credits the people a typed karma message credited, otherwise its author. With
+mention karma on (switchable per channel or workspace), what a reaction gives goes to the
+people the message mentions instead, read with `reactions.get`; what it takes away still
+comes from the author. See `reactionTargets`.
 
 ## Rules that must hold
 

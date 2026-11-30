@@ -166,7 +166,7 @@ func TestSettingsMentionsCommand(t *testing.T) {
 		"off for the channel":   {text: "mentions off", wantCalls: "mentions workspace=false off", wantText: "mentions set"},
 		"on for the workspace":  {text: "mentions workspace on", wantCalls: "mentions workspace=true on", wantText: "mentions set"},
 		"a refusal is shown":    {text: "mentions maybe", err: &InputError{Msg: "not a choice"}, wantCalls: "mentions workspace=false maybe", wantText: "not a choice. Example"},
-		"a store error is calm": {text: "mentions off", err: errors.New("dynamo down"), wantCalls: "mentions workspace=false off", wantText: "Couldn't update mention karma"},
+		"a store error is calm": {text: "mentions off", err: errors.New("dynamo down"), wantCalls: "mentions workspace=false off", wantText: "Mention karma isn't available"},
 		"too many words":        {text: "mentions off please", wantText: "PlusPlus help"},
 		"workspace alone":       {text: "mentions workspace", wantText: "PlusPlus help"},
 	}

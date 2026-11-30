@@ -147,7 +147,7 @@ func settingsBlocks(p settingsPanel) []map[string]interface{} {
 		}
 		blocks = append(blocks, map[string]interface{}{"type": "divider"}, map[string]interface{}{
 			"type": "section",
-			"text": mrkdwn("*Mention karma*\nWho gets the karma when someone reacts to a message that mentions people. Admins can set it for the whole workspace with `/plusplus-settings mentions workspace on|off`."),
+			"text": mrkdwn(domain.MentionKarmaPanelText),
 			"accessory": map[string]interface{}{
 				"type":           "radio_buttons",
 				"action_id":      actionMentionKarma,

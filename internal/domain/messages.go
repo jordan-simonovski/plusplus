@@ -90,7 +90,7 @@ func FormatGroupTooLarge(size, limit int) string {
 }
 
 // MentionKarmaOn and MentionKarmaOff are the stored choices for mention karma: whether a
-// reaction to a message that mentions people credits them instead of the author.
+// karma-giving reaction to a message that mentions people credits them instead of the author.
 const (
 	MentionKarmaOn  = "on"
 	MentionKarmaOff = "off"
@@ -113,7 +113,7 @@ const MentionKarmaPanelBadChoice = "That isn't a mention karma setting."
 // FormatMentionKarmaStatus says who reactions credit in a channel.
 func FormatMentionKarmaStatus(enabled bool) string {
 	if enabled {
-		return "Mention karma is on in this channel: a karma reaction on a message that mentions people goes to them instead of the author. Turn it off with `/plusplus-settings mentions off`."
+		return "Mention karma is on in this channel: a reaction that gives karma on a message that mentions people goes to them instead of the author. Turn it off with `/plusplus-settings mentions off`."
 	}
 	return "Mention karma is off in this channel: karma reactions go to the message's author. Turn it on with `/plusplus-settings mentions on`."
 }
@@ -132,3 +132,11 @@ func FormatMentionKarmaChanged(choice string, workspace bool) string {
 	}
 	return fmt.Sprintf("Mention karma is now %s in this channel.", choice)
 }
+
+// Mention karma copy for the slash command and the settings panel.
+const (
+	MentionKarmaBadChoice   = "mention karma is `on`, `off` or `default`"
+	MentionKarmaUnavailable = "Mention karma isn't available just now. Please try again."
+	MentionKarmaExample     = ". Example: `/plusplus-settings mentions off`."
+	MentionKarmaPanelText   = "*Mention karma*\nWho gets the karma when a reaction gives karma on a message that mentions people. Reactions that take karma away always land on the author. Admins can set it for the whole workspace with `/plusplus-settings mentions workspace on|off`."
+)

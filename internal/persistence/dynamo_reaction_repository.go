@@ -97,8 +97,8 @@ func (s *DynamoReactionStore) RecordKarmaTargets(ctx context.Context, teamID, ch
 	return nil
 }
 
-// KarmaTargets returns the users a message credited; ok is false if it wasn't a
-// typed karma message.
+// KarmaTargets returns the users recorded for messageTS; ok is false if nothing was
+// recorded (not a typed karma message, or no mention karma award from that reactor).
 func (s *DynamoReactionStore) KarmaTargets(ctx context.Context, teamID, channelID, messageTS string) ([]string, bool, error) {
 	out, err := s.client.GetItem(ctx, &dynamodb.GetItemInput{
 		TableName: aws.String(s.table),

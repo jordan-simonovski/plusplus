@@ -101,7 +101,13 @@ func ResolveReactionTiers(layers ...TierOverrides) map[string]int {
 // their reactions: strongest positive tier plus strongest negative tier, so it stays
 // within ±5 (or ±cap when tiers were clamped).
 func NetReactionTier(stored map[string]int) int {
-	best, worst := 0, 0
+	best, worst := ReactionTierParts(stored)
+	return best + worst
+}
+
+// ReactionTierParts splits a reactor's award into what it gives (the strongest positive
+// tier) and what it takes (the strongest negative tier, zero or below).
+func ReactionTierParts(stored map[string]int) (best, worst int) {
 	for _, tier := range stored {
 		if tier > best {
 			best = tier
@@ -110,7 +116,7 @@ func NetReactionTier(stored map[string]int) int {
 			worst = tier
 		}
 	}
-	return best + worst
+	return best, worst
 }
 
 // ClampReactionTier limits a tier to the per-action karma cap so every single

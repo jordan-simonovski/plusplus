@@ -688,18 +688,25 @@ func TestReplyCooldownEvictsWhenFull(t *testing.T) {
 
 // fakeMentions is the mention karma switch plus the reacted message's text.
 type fakeMentions struct {
-	off     bool
-	text    string
-	textErr error
-	reads   int
+	off        bool
+	settingErr error
+	text       string
+	textErr    error
+	reads      int
+	reading    chan struct{} // if set, each read announces itself here, then waits for release
+	release    chan struct{}
 }
 
 func (f *fakeMentions) MentionKarmaEnabled(context.Context, string, string) (bool, error) {
-	return !f.off, nil
+	return !f.off, f.settingErr
 }
 
 func (f *fakeMentions) MessageText(context.Context, string, string, string) (string, error) {
 	f.reads++
+	if f.reading != nil {
+		f.reading <- struct{}{}
+		<-f.release
+	}
 	return f.text, f.textErr
 }
 
@@ -820,5 +827,84 @@ func TestMentionKarmaSetting(t *testing.T) {
 	}
 	if err := set(false, "UGUEST", "default"); err != nil || enabled() || store.channelMentions != "" {
 		t.Fatalf("default should follow the workspace again: err %v, stored %q", err, store.channelMentions)
+	}
+}
+
+func TestMentionTargetsAreCapped(t *testing.T) {
+	var text strings.Builder
+	for i := 0; i < maxGroupMembers+10; i++ {
+		fmt.Fprintf(&text, "<@U%d> ", 1000+i)
+	}
+	if got := len(mentionTargets(text.String(), "U2", "U1", "UBOT")); got != maxGroupMembers {
+		t.Fatalf("%d targets, want the cap of %d", got, maxGroupMembers)
+	}
+}
+
+// A failure while working out who to credit undoes the reaction, so Slack's retry
+// starts clean and the karma lands once.
+func TestMentionKarmaFailuresAreSafeToRetry(t *testing.T) {
+	for name, breakIt := range map[string]func(*fakeMentions, *failingStore){
+		"the setting can't be read":     func(m *fakeMentions, _ *failingStore) { m.settingErr = errors.New("dynamo down") },
+		"the targets can't be recorded": func(_ *fakeMentions, s *failingStore) { s.failRecord = true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			var runs []string
+			mentions := &fakeMentions{text: "thanks <@U3>"}
+			store := &failingStore{memReactionState: memReactionState{}}
+			breakIt(mentions, store)
+			p := NewEventsProcessor(deltaRecorder{runs: &runs}, nil, nil, &fakeWebClient{}).
+				WithReactions(defaultTiers{}, store, 5).WithMentionKarma(mentions, mentions)
+
+			if code := sendReaction(t, p, "reaction_added", "U1", "U2", "clap"); code != http.StatusInternalServerError {
+				t.Fatalf("status %d, want 500 so Slack retries", code)
+			}
+			if len(runs) != 0 || len(store.memReactionState["C1100.1U1"]) != 0 {
+				t.Fatalf("nothing should be kept: runs %v, state %v", runs, store.memReactionState["C1100.1U1"])
+			}
+			mentions.settingErr, store.failRecord = nil, false
+			sendReaction(t, p, "reaction_added", "U1", "U2", "clap")
+			sendReaction(t, p, "reaction_added", "U1", "U2", "clap") // a duplicate delivery
+			if got := strings.Join(runs, ","); got != "U3 ++" {
+				t.Fatalf("karma runs = %s, want U3 ++ once", got)
+			}
+		})
+	}
+}
+
+// A second emoji from the same person, added while the first is still reading the
+// message, waits its turn and goes to the same people.
+func TestQuickSecondReactionGoesToTheSamePeople(t *testing.T) {
+	var runs []string
+	mentions := &fakeMentions{text: "thanks <@U3>", reading: make(chan struct{}), release: make(chan struct{})}
+	p := NewEventsProcessor(deltaRecorder{runs: &runs}, nil, nil, &fakeWebClient{}).
+		WithReactions(defaultTiers{}, memReactionState{}, 5).WithMentionKarma(mentions, mentions)
+
+	done := make(chan struct{}, 2)
+	go func() { sendReaction(t, p, "reaction_added", "U1", "U2", "clap"); done <- struct{}{} }()
+	<-mentions.reading // the first reaction is now reading the message
+	go func() { sendReaction(t, p, "reaction_added", "U1", "U2", "fire"); done <- struct{}{} }()
+	time.Sleep(50 * time.Millisecond) // give the second a chance to jump ahead, if it could
+	close(mentions.release)
+	<-done
+	<-done
+
+	if got, want := strings.Join(runs, ","), "U3 ++,U3 ++++"; got != want {
+		t.Fatalf("karma runs = %s, want %s", got, want)
+	}
+}
+
+// Being mentioned can't cost you karma: what a reaction takes away comes from the author.
+func TestNegativeReactionsOnMentionMessagesHitTheAuthor(t *testing.T) {
+	var runs []string
+	mentions := &fakeMentions{text: "thanks <@U3>"}
+	p := NewEventsProcessor(deltaRecorder{runs: &runs}, nil, nil, &fakeWebClient{}).
+		WithReactions(defaultTiers{}, memReactionState{}, 5).WithMentionKarma(mentions, mentions)
+
+	sendReaction(t, p, "reaction_added", "U1", "U2", "-1")     // author -2
+	sendReaction(t, p, "reaction_added", "U1", "U2", "clap")   // U3 +1
+	sendReaction(t, p, "reaction_removed", "U1", "U2", "-1")   // author +2
+	sendReaction(t, p, "reaction_removed", "U1", "U2", "clap") // U3 -1
+	if got, want := strings.Join(runs, ","), "U2 ---,U3 ++,U2 +++,U3 --"; got != want {
+		t.Fatalf("karma runs = %s, want %s", got, want)
 	}
 }

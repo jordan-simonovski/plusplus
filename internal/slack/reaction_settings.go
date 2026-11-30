@@ -167,7 +167,7 @@ func (s *ReactionSettingsService) SetMentionKarma(ctx context.Context, teamID, c
 	case "default":
 		choice = ""
 	default:
-		return "", inputErr("mention karma is `on`, `off` or `default`")
+		return "", &InputError{Msg: domain.MentionKarmaBadChoice}
 	}
 	if err := s.requireAdmin(ctx, teamID, actorUserID, workspace, "mention karma"); err != nil {
 		return "", err

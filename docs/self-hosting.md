@@ -304,8 +304,8 @@ history scopes and `message.*` events.
 
 ## Upgrading to mention karma
 
-A karma reaction on a message that mentions people now goes to them instead of the
-message's author. This is on by default, so reactions behave differently as soon as
+A reaction that gives karma on a message that mentions people now goes to them
+instead of the message's author. Reactions that take karma away still land on the author. This is on by default, so reactions behave differently as soon as
 you pull the image. There is nothing to configure: no new scope, event, environment
 variable or IAM permission.
 

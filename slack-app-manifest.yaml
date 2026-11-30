@@ -20,7 +20,7 @@ display_information:
 
     \r
 
-    If the message mentions teammates, they get the karma instead of its author, so a reaction on \"thanks @alex\" goes to Alex. Your strongest reaction on a message counts, and removing it takes the karma back. Every workspace and channel can swap in its own emojis, including custom ones, so in-jokes can become karma.\r
+    If the message mentions teammates, they get the karma you give instead of its author, so a 🔥 on \"thanks @alex\" goes to Alex. Your strongest reaction on a message counts, and removing it takes the karma back. Every workspace and channel can swap in its own emojis, including custom ones, so in-jokes can become karma.\r
 
     \r
 

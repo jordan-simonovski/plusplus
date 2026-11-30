@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"plusplus/internal/domain"
 	"plusplus/internal/parser"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -38,7 +39,8 @@ type ReactionTierProvider interface {
 // ReactionStateStore records each reactor's tier emojis per message, with the tier
 // each was worth when added, and returns the emoji -> tier map as it was before.
 // It also remembers who each typed karma message credited, so reactions to
-// "@plusplus @sam ++" go to sam rather than the poster.
+// "@plusplus @sam ++" go to sam rather than the poster. Mention karma keeps the same
+// record per message and reactor, passing "<ts>#<reactor>" as messageTS.
 type ReactionStateStore interface {
 	AddReaction(ctx context.Context, teamID, channelID, messageTS, reactorID, emoji string, tier int) (map[string]int, error)
 	RemoveReaction(ctx context.Context, teamID, channelID, messageTS, reactorID, emoji string) (map[string]int, error)
@@ -88,6 +90,7 @@ type EventsProcessor struct {
 	replyCooldown *replyCooldown
 	mentionKarma  MentionKarmaSettings
 	messages      MessageTextFetcher
+	reactorLocks  keyedLock
 }
 
 // WithReactions enables emoji-reaction karma. Without it reaction events are ignored.
@@ -567,6 +570,9 @@ func (p *EventsProcessor) handleReaction(ctx context.Context, envelope EventEnve
 		return nil
 	}
 	team, channel, ts, reactor := envelope.TeamID, ev.Item.Channel, ev.Item.TS, ev.User
+	// One reactor's events on a message run in turn, so a second emoji added while the
+	// first is still working out who to credit goes to the same people.
+	defer p.reactorLocks.lock(strings.Join([]string{team, channel, ts, reactor}, "|"))()
 
 	added := ev.Type == "reaction_added"
 	var before map[string]int
@@ -606,12 +612,32 @@ func (p *EventsProcessor) handleReaction(ctx context.Context, envelope EventEnve
 	}
 
 	bot := botUserIDFromAuthorizations(envelope.Authorizations)
-	targets, err := p.reactionTargets(ctx, team, channel, ts, ev.ItemUser, reactor, bot, added && len(before) == 0)
+	givenTo, takenFrom, err := p.reactionTargets(ctx, team, channel, ts, ev.ItemUser, reactor, bot, added && len(before) == 0)
 	if err != nil {
 		p.restoreReaction(ctx, ev.Type, team, channel, ts, reactor, emoji, before)
 		return err
 	}
-	if len(targets) == 0 {
+	// The giving and taking parts of the award can go to different people (see
+	// reactionTargets). Where they go to the same person, that person gets the net change.
+	bestBefore, worstBefore := domain.ReactionTierParts(before)
+	bestAfter, worstAfter := domain.ReactionTierParts(after)
+	var credits []reactionCredit
+	credit := func(targets []string, change int) {
+	next:
+		for _, target := range targets {
+			for i := range credits {
+				if credits[i].target == target {
+					credits[i].delta += change
+					continue next
+				}
+			}
+			credits = append(credits, reactionCredit{target, change})
+		}
+	}
+	credit(givenTo, bestAfter-bestBefore)
+	credit(takenFrom, worstAfter-worstBefore)
+	credits = slices.DeleteFunc(credits, func(c reactionCredit) bool { return c.delta == 0 })
+	if len(credits) == 0 {
 		return nil
 	}
 
@@ -630,28 +656,29 @@ func (p *EventsProcessor) handleReaction(ctx context.Context, envelope EventEnve
 		strconv.Itoa(domain.NetReactionTier(before)), strconv.Itoa(domain.NetReactionTier(after))}, "|")
 	quiet := added && p.replyCooldown.active(replyKey)
 
-	var lines, applied []string
-	for _, target := range targets {
+	var lines []string
+	var applied []reactionCredit
+	for _, c := range credits {
 		result, err := p.karmaService.HandleAction(ctx, domain.KarmaAction{
 			TeamID:       team,
 			ActorUserID:  reactor,
-			TargetUserID: target,
-			TargetHandle: "<@" + target + ">",
-			SymbolRun:    symbolRun(delta),
+			TargetUserID: c.target,
+			TargetHandle: "<@" + c.target + ">",
+			SymbolRun:    symbolRun(c.delta),
 			SnarkLevel:   snarkLevel,
 			// One reaction is one gesture: crediting a whole message's targets isn't a burst.
-			SkipWar: !added || quiet || domain.NetReactionTier(before) != 0 || len(targets) > 1,
+			SkipWar: !added || quiet || domain.NetReactionTier(before) != 0 || len(credits) > 1,
 		})
 		if err != nil {
 			// Take back what this event already gave and put the reaction state back, so
-			// Slack's retry applies the same delta to everyone. Nobody is left holding a
+			// Slack's retry applies the same change to everyone. Nobody is left holding a
 			// partial award that a later removal would undo from people who never got it.
-			p.reverseKarma(ctx, ev.Type, team, reactor, applied, -delta, snarkLevel)
+			p.reverseKarma(ctx, ev.Type, team, reactor, applied, snarkLevel)
 			p.restoreReaction(ctx, ev.Type, team, channel, ts, reactor, emoji, before)
 			return err
 		}
 		if result.ShouldPersist {
-			applied = append(applied, target)
+			applied = append(applied, c)
 		}
 		if result.Message != "" {
 			lines = append(lines, result.Message)
@@ -678,11 +705,18 @@ func symbolRun(delta int) string {
 	return strings.Repeat("+", delta+1)
 }
 
-// reverseKarma applies delta to each target to undo karma this event already gave.
+// reactionCredit is one person's karma change from a reaction event.
+type reactionCredit struct {
+	target string
+	delta  int
+}
+
+// reverseKarma undoes the karma changes this event already applied.
 // ponytail: best effort; if a reversal also fails that target keeps the karma and
 // Slack's retry gives it again. Fine while ApplyDelta failures are rare and brief.
-func (p *EventsProcessor) reverseKarma(ctx context.Context, kind, team, reactor string, targets []string, delta, snarkLevel int) {
-	for _, target := range targets {
+func (p *EventsProcessor) reverseKarma(ctx context.Context, kind, team, reactor string, applied []reactionCredit, snarkLevel int) {
+	for _, c := range applied {
+		target, delta := c.target, -c.delta
 		if _, err := p.karmaService.HandleAction(ctx, domain.KarmaAction{
 			TeamID:       team,
 			ActorUserID:  reactor,
@@ -697,19 +731,21 @@ func (p *EventsProcessor) reverseKarma(ctx context.Context, kind, team, reactor 
 	}
 }
 
-// reactionTargets is who a reaction credits: the users a typed karma message credited;
-// otherwise, with mention karma on, the people the message mentions; otherwise its
-// author. Nobody is credited by their own reaction.
+// reactionTargets is who a reaction's karma goes to. On a typed karma message, the
+// users it credited. Otherwise the author, except that with mention karma on, what the
+// reaction gives goes to the people the message mentions instead; what it takes away
+// still comes from the author, so nobody loses karma for being mentioned. Nobody is
+// credited by their own reaction.
 //
 // Mentions are read once, on a reactor's first award on the message (firstAward), and
 // the answer is kept for that reactor. Later changes to the award, and its removal, then
 // go to the same people even if the message was edited or the setting changed since.
 // ponytail: one reactions.get per reactor per message (Slack allows about 50 a minute per
 // workspace; past that the author is credited). Cache mentions per message if that bites.
-func (p *EventsProcessor) reactionTargets(ctx context.Context, team, channel, ts, author, reactor, bot string, firstAward bool) ([]string, error) {
+func (p *EventsProcessor) reactionTargets(ctx context.Context, team, channel, ts, author, reactor, bot string, firstAward bool) (givenTo, takenFrom []string, err error) {
 	targets, ok, err := p.reactionState.KarmaTargets(ctx, team, channel, ts)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if ok {
 		out := make([]string, 0, len(targets))
@@ -718,10 +754,11 @@ func (p *EventsProcessor) reactionTargets(ctx context.Context, team, channel, ts
 				out = append(out, t)
 			}
 		}
-		return out, nil
+		return out, out, nil
 	}
+	takenFrom = []string{author}
 	if p.mentionKarma == nil {
-		return []string{author}, nil
+		return takenFrom, takenFrom, nil
 	}
 
 	// The reactor's targets share the karma-message store, keyed by message and reactor.
@@ -729,39 +766,39 @@ func (p *EventsProcessor) reactionTargets(ctx context.Context, team, channel, ts
 	if !firstAward {
 		targets, ok, err := p.reactionState.KarmaTargets(ctx, team, channel, reactorKey)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if !ok {
 			// An award from before mention karma existed: it went to the author.
-			return []string{author}, nil
+			return takenFrom, takenFrom, nil
 		}
-		return targets, nil
+		return targets, takenFrom, nil
 	}
 
-	targets = []string{author}
+	givenTo = takenFrom
 	enabled, err := p.mentionKarma.MentionKarmaEnabled(ctx, team, channel)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if enabled {
 		// The text is only read for its mentions here: it is never stored or logged.
 		text, err := p.messages.MessageText(ctx, team, channel, ts)
 		if err != nil {
-			slog.Warn("could not read the message's mentions, crediting its author", "team", team, "kind", "reaction_added", "channel", channel, "err", err)
+			slog.Warn("could not read the message's mentions, crediting its author", "team", team, "kind", "reaction_added", "err", err)
 		} else {
-			targets = mentionTargets(text, author, reactor, bot)
+			givenTo = mentionTargets(text, author, reactor, bot)
 		}
 	}
 	// Recorded even when it is just the author, so a stale answer from an earlier award
 	// by this reactor can't decide where a later removal goes.
-	if err := p.reactionState.RecordKarmaTargets(ctx, team, channel, reactorKey, targets); err != nil {
-		return nil, err
+	if err := p.reactionState.RecordKarmaTargets(ctx, team, channel, reactorKey, givenTo); err != nil {
+		return nil, nil, err
 	}
-	return targets, nil
+	return givenTo, takenFrom, nil
 }
 
-// mentionTargets is who a reaction to a message with this text credits: the people it
-// mentions, apart from the reactor and the bot. A message that mentions nobody else
+// mentionTargets is who gets what a reaction to a message with this text gives: the
+// people it mentions, apart from the reactor and the bot. A message that mentions nobody else
 // credits its author, so thanking someone for mentioning you still works.
 func mentionTargets(text, author, reactor, bot string) []string {
 	var targets []string

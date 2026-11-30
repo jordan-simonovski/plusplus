@@ -88,7 +88,7 @@ var usageText = fmt.Sprintf(
 		"• `/plusplus-settings reply_mode thread|channel` — where the bot replies\n"+
 		"• `/plusplus-settings snark <%d–%d>` — how sassy the bot is\n"+
 		"• React to a message to give its author karma: 👏 +1, 🙌 +2, ⭐ +3, 🔥 +4, 🏆 +5 (🙄 👎 🤡 💩 🗑️ take 1–5 away). On a `@plusplus @sam ++` message, sam gets it\n"+
-		"• React to a message that mentions people and they get the karma instead of its author. `/plusplus-settings mentions [workspace] on|off|default` switches that for this channel; `workspace` is for admins\n"+
+		"• React to a message that mentions people and they get the karma instead of its author (reactions that take karma away still land on the author). `/plusplus-settings mentions [workspace] on|off|default` switches that for this channel; `workspace` is for admins\n"+
 		"• `/plusplus-settings emoji` — see this channel's karma reactions\n"+
 		"• `/plusplus-settings emoji [workspace] <tier> :emoji:` — use your own emoji for a tier (-5 to 5); `workspace` is for admins\n"+
 		"• `/plusplus-settings emoji [workspace] reset` — go back to the defaults\n"+
@@ -294,10 +294,10 @@ func (p *CommandsProcessor) respondMentions(w http.ResponseWriter, r *http.Reque
 	var input *InputError
 	switch {
 	case errors.As(err, &input):
-		msg = input.Msg + ". Example: `/plusplus-settings mentions off`."
+		msg = input.Msg + domain.MentionKarmaExample
 	case err != nil:
 		slog.Warn("mention karma settings failed", "team", payload.TeamID, "kind", payload.Command, "err", err)
-		msg = "Couldn't update mention karma just now. Please try again."
+		msg = domain.MentionKarmaUnavailable
 	}
 	writeJSON(w, http.StatusOK, MessageResponse{ResponseType: "ephemeral", Text: msg})
 }
