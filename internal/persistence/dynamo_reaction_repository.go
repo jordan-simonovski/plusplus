@@ -72,7 +72,9 @@ func (s *DynamoReactionStore) RemoveReaction(ctx context.Context, teamID, channe
 }
 
 // karmaMessageRowPrefix marks one row per typed karma message, holding who it
-// credited, so reactions to that message go to them instead of the poster.
+// credited, so reactions to that message go to them instead of the poster. Mention
+// karma keeps the same kind of row per message and reactor (messageTS is then
+// "<ts>#<reactor>"), holding who that reactor's reactions on the message credit.
 const karmaMessageRowPrefix = "#km#"
 
 const attrKarmaTargets = "targets"

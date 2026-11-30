@@ -6,7 +6,7 @@ a little snark. It's written in Go and runs as a single container backed by Dyna
 
 ## Using it
 
-- Applies karma from emoji reactions (`reaction_added` / `reaction_removed`): 👏 🙌 ⭐ 🔥 🏆 give 1–5, 🙄 👎 🤡 💩 🗑️ take 1–5. Each reactor's strongest reaction on a message counts. Reactions to a typed karma message (`@plusplus @sam ++`) go to the people it credited, not the poster. Channels and workspaces can remap tiers to their own emojis with `/plusplus-settings emoji`.
+- Applies karma from emoji reactions (`reaction_added` / `reaction_removed`): 👏 🙌 ⭐ 🔥 🏆 give 1–5, 🙄 👎 🤡 💩 🗑️ take 1–5. Each reactor's strongest reaction on a message counts. Reactions to a typed karma message (`@plusplus @sam ++`) go to the people it credited, not the poster. Reactions to any other message that mentions people go to them instead of its author (the bot reads that one message with `reactions.get` to find the mentions); `/plusplus-settings mentions off` turns that off for a channel, or for the workspace. Channels and workspaces can remap tiers to their own emojis with `/plusplus-settings emoji`.
 - Applies karma from `@user ++` text: via `app_mention` (`@plusplus @sam ++`) everywhere, and from plain channel messages (`message` events) when the app has the `*:history` scopes (self-hosted).
 - Credits several people in one message: `@plusplus @sam @alex ++` gives everyone in a row of mentions the run that follows, and `@plusplus @sam ++ @alex --` gives each their own.
 - Supports `+` and `-` runs with discord-karma parity rules (min 2 symbols, cap at 6 symbols => max delta 5).
@@ -14,6 +14,7 @@ a little snark. It's written in Go and runs as a single container backed by Dyna
   - `/plusplus-leaderboard`
   - `/plusplus-settings reply_mode thread|channel`
   - `/plusplus-settings emoji [workspace] [<tier> :emoji: | reset]`
+  - `/plusplus-settings mentions [workspace] on|off|default`
   - Add `help` (or anything unknown) to either command for usage.
 - DynamoDB storage with workspace (`team_id`) isolation.
 

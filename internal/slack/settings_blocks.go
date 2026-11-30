@@ -21,12 +21,14 @@ const (
 	actionEmojiScope    = "emoji_scope_check"  // read from state when emojis are submitted
 	actionEmojiInput    = "emoji_tier_input"   // Enter saves the typed emojis to the picked tier
 	actionEmojiReset    = "emoji_reset_button" // drops this channel's (or the workspace's) emojis
+	actionMentionKarma  = "mention_karma_radio"
 	emojiScopeWorkspace = "workspace"
 )
 
 // emojiDescriber summarises a channel's karma reactions for the panel.
 type emojiDescriber interface {
 	Describe(ctx context.Context, teamID, channelID string) (string, error)
+	MentionKarmaEnabled(ctx context.Context, teamID, channelID string) (bool, error)
 }
 
 // settingsPanel is what the settings panel shows.
@@ -36,12 +38,13 @@ type settingsPanel struct {
 	snark        int
 	emojiSummary string // the channel's karma reactions; omitted when empty
 	canEditEmoji bool   // show the controls for changing karma reactions
+	mentionKarma string // domain.MentionKarmaOn or Off; the control is omitted when empty
 	notice       string // what just changed; omitted when empty
 	version      string
 }
 
 // loadSettingsPanel reads a channel's current settings for the panel. The emoji summary
-// is extra context: if it can't load, the panel still opens without it.
+// and the mention karma switch are extras: if one can't load, the panel opens without it.
 func loadSettingsPanel(ctx context.Context, settings ChannelSettingsProvider, reactions emojiDescriber, teamID, channelID, kind, version string) (settingsPanel, error) {
 	mode, snark, err := settings.GetChannelSettings(ctx, teamID, channelID)
 	if err != nil {
@@ -53,6 +56,13 @@ func loadSettingsPanel(ctx context.Context, settings ChannelSettingsProvider, re
 			panel.emojiSummary = summary
 		} else {
 			slog.Warn("emoji summary unavailable for settings panel", "team", teamID, "kind", kind, "err", err)
+		}
+		if enabled, err := reactions.MentionKarmaEnabled(ctx, teamID, channelID); err != nil {
+			slog.Warn("mention karma setting unavailable for settings panel", "team", teamID, "kind", kind, "err", err)
+		} else if enabled {
+			panel.mentionKarma = domain.MentionKarmaOn
+		} else {
+			panel.mentionKarma = domain.MentionKarmaOff
 		}
 	}
 	return panel, nil
@@ -125,6 +135,26 @@ func settingsBlocks(p settingsPanel) []map[string]interface{} {
 	}
 	if p.canEditEmoji {
 		blocks = append(blocks, emojiEditBlocks()...)
+	}
+	if p.mentionKarma != "" {
+		mentionOptions := []map[string]interface{}{
+			option("The people it mentions", domain.MentionKarmaOn),
+			option("Its author", domain.MentionKarmaOff),
+		}
+		mentionInitial := mentionOptions[0]
+		if p.mentionKarma == domain.MentionKarmaOff {
+			mentionInitial = mentionOptions[1]
+		}
+		blocks = append(blocks, map[string]interface{}{"type": "divider"}, map[string]interface{}{
+			"type": "section",
+			"text": mrkdwn("*Mention karma*\nWho gets the karma when someone reacts to a message that mentions people. Admins can set it for the whole workspace with `/plusplus-settings mentions workspace on|off`."),
+			"accessory": map[string]interface{}{
+				"type":           "radio_buttons",
+				"action_id":      actionMentionKarma,
+				"options":        mentionOptions,
+				"initial_option": mentionInitial,
+			},
+		})
 	}
 
 	footer := fmt.Sprintf("PlusPlus v%s", p.version)

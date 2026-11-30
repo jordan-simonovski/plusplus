@@ -207,3 +207,67 @@ func (r *DynamoSettingsRepository) getReactionOverrides(ctx context.Context, tea
 	}
 	return overrides, nil
 }
+
+const attrMentionKarma = "mention_karma"
+
+// GetMentionKarma returns the mention karma choices stored for the channel and for the
+// workspace, empty where none was made.
+func (r *DynamoSettingsRepository) GetMentionKarma(ctx context.Context, teamID, channelID string) (channel, workspace string, err error) {
+	if channel, err = r.getMentionKarma(ctx, teamID, channelID); err != nil {
+		return "", "", err
+	}
+	if workspace, err = r.getMentionKarma(ctx, teamID, workspaceSettingsID); err != nil {
+		return "", "", err
+	}
+	return channel, workspace, nil
+}
+
+// SetMentionKarma stores the choice for a channel, or for the workspace when workspace
+// is true. An empty choice clears it.
+func (r *DynamoSettingsRepository) SetMentionKarma(ctx context.Context, teamID, channelID string, workspace bool, actorUserID, choice string) error {
+	scope := channelID
+	if workspace {
+		scope = workspaceSettingsID
+	}
+	update := "SET #choice = :choice, #by = :by, #at = :at"
+	values := map[string]types.AttributeValue{
+		":choice": &types.AttributeValueMemberS{Value: choice},
+		":by":     &types.AttributeValueMemberS{Value: actorUserID},
+		":at":     &types.AttributeValueMemberS{Value: time.Now().UTC().Format(time.RFC3339)},
+	}
+	if choice == "" {
+		update = "SET #by = :by, #at = :at REMOVE #choice"
+		delete(values, ":choice")
+	}
+	_, err := r.client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+		TableName:        aws.String(r.table),
+		Key:              r.key(teamID, scope),
+		UpdateExpression: aws.String(update),
+		ExpressionAttributeNames: map[string]string{
+			"#choice": attrMentionKarma,
+			"#by":     attrUpdatedBy,
+			"#at":     attrUpdatedAt,
+		},
+		ExpressionAttributeValues: values,
+	})
+	if err != nil {
+		return fmt.Errorf("set mention karma: %w", err)
+	}
+	return nil
+}
+
+func (r *DynamoSettingsRepository) getMentionKarma(ctx context.Context, teamID, scope string) (string, error) {
+	out, err := r.client.GetItem(ctx, &dynamodb.GetItemInput{
+		TableName:                aws.String(r.table),
+		Key:                      r.key(teamID, scope),
+		ProjectionExpression:     aws.String("#choice"),
+		ExpressionAttributeNames: map[string]string{"#choice": attrMentionKarma},
+	})
+	if err != nil {
+		return "", fmt.Errorf("get mention karma: %w", err)
+	}
+	if attr, ok := out.Item[attrMentionKarma].(*types.AttributeValueMemberS); ok {
+		return attr.Value, nil
+	}
+	return "", nil
+}

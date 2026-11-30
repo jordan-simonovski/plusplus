@@ -54,6 +54,9 @@ attached with `With…` methods in `cmd/server/main.go`.
 
 Reactions take the same route through `handleReaction`, with per-reactor state in
 `DynamoReactionStore` so that removing a reaction undoes exactly what adding it gave.
+A reaction credits the people a typed karma message credited, otherwise the people the
+message mentions (mention karma, read with `reactions.get` and switchable per channel or
+workspace), otherwise its author. See `reactionTargets`.
 
 ## Rules that must hold
 
@@ -76,7 +79,8 @@ say so instead of working around it.
    `user_id` starts with `#` (`#recent`, `#rx#…`, `#km#…`, `#evt#…`). The leaderboard index is sparse on
    `karma_total`, so a bookkeeping row with that attribute would appear on leaderboards.
 6. **Reactions are symmetric.** A removed reaction takes back the tier that was stored
-   when it was added, even if the emoji mapping changed in between.
+   when it was added, from the people it was given to, even if the emoji mapping, the
+   message or the mention karma setting changed in between.
 7. **Slack retries must not double-apply.** Slack re-delivers an event when it gets no
    2xx response within three seconds. Any new event handling has to be safe to receive
    twice.

@@ -275,7 +275,8 @@ The quickest setup is to create the app from
   karma. Leave them out for reactions and `@plusplus @someone ++` only. Slack only
   sends a bot the messages from channels it's a member of, so plain `@someone ++`
   does nothing until someone runs `/invite @plusplus` in that channel.
-- `reactions:read` + `reaction_*` events give emoji reaction karma.
+- `reactions:read` + `reaction_*` events give emoji reaction karma. The same scope
+  lets the bot read a reacted message (`reactions.get`) to see who it mentions.
 - In OAuth mode, set `SLACK_OAUTH_SCOPES` to the same comma-separated scope list.
   It defaults to the Marketplace set, which has no `*:history` scopes.
 
@@ -300,6 +301,22 @@ list no longer includes the history scopes. When you upgrade an existing instanc
 
 Plain `@someone ++` keeps working for existing installs that still have the
 history scopes and `message.*` events.
+
+## Upgrading to mention karma
+
+A karma reaction on a message that mentions people now goes to them instead of the
+message's author. This is on by default, so reactions behave differently as soon as
+you pull the image. There is nothing to configure: no new scope, event, environment
+variable or IAM permission.
+
+- To find the mentions, the bot calls Slack's `reactions.get` for a message when
+  someone first adds a karma reaction to it. That uses the `reactions:read` scope
+  you already have. The text is read in memory and never stored or logged.
+- To keep the old behaviour, a workspace admin runs
+  `/plusplus-settings mentions workspace off`. Anyone can switch a single channel
+  with `/plusplus-settings mentions on|off`.
+- The settings table gains an optional `mention_karma` attribute, written the first
+  time someone changes the setting. Existing rows need no migration.
 
 ## Upgrading to uninstall cleanup
 

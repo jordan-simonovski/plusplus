@@ -46,6 +46,17 @@ type ReactionStateStore interface {
 	KarmaTargets(ctx context.Context, teamID, channelID, messageTS string) (targets []string, ok bool, err error)
 }
 
+// MentionKarmaSettings reports whether a reaction to a message that mentions people
+// credits them instead of the author in a channel.
+type MentionKarmaSettings interface {
+	MentionKarmaEnabled(ctx context.Context, teamID, channelID string) (bool, error)
+}
+
+// MessageTextFetcher reads one message's text (reactions.get), to see who it mentions.
+type MessageTextFetcher interface {
+	MessageText(ctx context.Context, teamID, channelID, messageTS string) (string, error)
+}
+
 // maxGroupMembers caps user-group karma: one message to a big group would otherwise run
 // hundreds of writes and API calls inside one request and post a reply too long to send.
 const maxGroupMembers = 50
@@ -75,6 +86,8 @@ type EventsProcessor struct {
 	reactionState ReactionStateStore
 	reactionCap   int
 	replyCooldown *replyCooldown
+	mentionKarma  MentionKarmaSettings
+	messages      MessageTextFetcher
 }
 
 // WithReactions enables emoji-reaction karma. Without it reaction events are ignored.
@@ -84,6 +97,15 @@ func (p *EventsProcessor) WithReactions(tiers ReactionTierProvider, state Reacti
 	p.reactionState = state
 	p.reactionCap = maxKarmaPerAction
 	p.replyCooldown = newReplyCooldown(reactionReplyCooldown)
+	return p
+}
+
+// WithMentionKarma makes a reaction to a message that mentions people credit them
+// instead of the author, where the setting is on. Without it reactions to anything but a
+// typed karma message credit the author. It needs WithReactions.
+func (p *EventsProcessor) WithMentionKarma(settings MentionKarmaSettings, messages MessageTextFetcher) *EventsProcessor {
+	p.mentionKarma = settings
+	p.messages = messages
 	return p
 }
 
@@ -525,8 +547,8 @@ func isReactionEvent(eventType string) bool {
 	return eventType == "reaction_added" || eventType == "reaction_removed"
 }
 
-// handleReaction turns a tier emoji reaction into karma for the message author, or,
-// on a typed karma message, for the people it credited (see reactionTargets).
+// handleReaction turns a tier emoji reaction into karma for the message author, or for
+// the people a typed karma message credited or the message mentions (see reactionTargets).
 // Each reactor's award on a message is their strongest positive tier plus their
 // strongest negative tier; adding or removing a reaction applies the difference.
 // Tiers are stored per reaction when added, so removals undo exactly what was given
@@ -583,7 +605,8 @@ func (p *EventsProcessor) handleReaction(ctx context.Context, envelope EventEnve
 		return nil
 	}
 
-	targets, err := p.reactionTargets(ctx, team, channel, ts, ev.ItemUser, reactor)
+	bot := botUserIDFromAuthorizations(envelope.Authorizations)
+	targets, err := p.reactionTargets(ctx, team, channel, ts, ev.ItemUser, reactor, bot, added && len(before) == 0)
 	if err != nil {
 		p.restoreReaction(ctx, ev.Type, team, channel, ts, reactor, emoji, before)
 		return err
@@ -674,23 +697,83 @@ func (p *EventsProcessor) reverseKarma(ctx context.Context, kind, team, reactor 
 	}
 }
 
-// reactionTargets is who a reaction credits: the users a typed karma message
-// credited, otherwise the message's author. Nobody is credited by their own reaction.
-func (p *EventsProcessor) reactionTargets(ctx context.Context, team, channel, ts, author, reactor string) ([]string, error) {
+// reactionTargets is who a reaction credits: the users a typed karma message credited;
+// otherwise, with mention karma on, the people the message mentions; otherwise its
+// author. Nobody is credited by their own reaction.
+//
+// Mentions are read once, on a reactor's first award on the message (firstAward), and
+// the answer is kept for that reactor. Later changes to the award, and its removal, then
+// go to the same people even if the message was edited or the setting changed since.
+// ponytail: one reactions.get per reactor per message (Slack allows about 50 a minute per
+// workspace; past that the author is credited). Cache mentions per message if that bites.
+func (p *EventsProcessor) reactionTargets(ctx context.Context, team, channel, ts, author, reactor, bot string, firstAward bool) ([]string, error) {
 	targets, ok, err := p.reactionState.KarmaTargets(ctx, team, channel, ts)
 	if err != nil {
 		return nil, err
 	}
-	if !ok {
+	if ok {
+		out := make([]string, 0, len(targets))
+		for _, t := range targets {
+			if t != reactor {
+				out = append(out, t)
+			}
+		}
+		return out, nil
+	}
+	if p.mentionKarma == nil {
 		return []string{author}, nil
 	}
-	out := make([]string, 0, len(targets))
-	for _, t := range targets {
-		if t != reactor {
-			out = append(out, t)
+
+	// The reactor's targets share the karma-message store, keyed by message and reactor.
+	reactorKey := ts + "#" + reactor
+	if !firstAward {
+		targets, ok, err := p.reactionState.KarmaTargets(ctx, team, channel, reactorKey)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			// An award from before mention karma existed: it went to the author.
+			return []string{author}, nil
+		}
+		return targets, nil
+	}
+
+	targets = []string{author}
+	enabled, err := p.mentionKarma.MentionKarmaEnabled(ctx, team, channel)
+	if err != nil {
+		return nil, err
+	}
+	if enabled {
+		// The text is only read for its mentions here: it is never stored or logged.
+		text, err := p.messages.MessageText(ctx, team, channel, ts)
+		if err != nil {
+			slog.Warn("could not read the message's mentions, crediting its author", "team", team, "kind", "reaction_added", "channel", channel, "err", err)
+		} else {
+			targets = mentionTargets(text, author, reactor, bot)
 		}
 	}
-	return out, nil
+	// Recorded even when it is just the author, so a stale answer from an earlier award
+	// by this reactor can't decide where a later removal goes.
+	if err := p.reactionState.RecordKarmaTargets(ctx, team, channel, reactorKey, targets); err != nil {
+		return nil, err
+	}
+	return targets, nil
+}
+
+// mentionTargets is who a reaction to a message with this text credits: the people it
+// mentions, apart from the reactor and the bot. A message that mentions nobody else
+// credits its author, so thanking someone for mentioning you still works.
+func mentionTargets(text, author, reactor, bot string) []string {
+	var targets []string
+	for _, id := range parser.ParseUserMentions(text) {
+		if id != reactor && id != bot && len(targets) < maxGroupMembers {
+			targets = append(targets, id)
+		}
+	}
+	if len(targets) == 0 {
+		return []string{author}
+	}
+	return targets
 }
 
 // restoreReaction sets emoji back to its state in before (best effort).

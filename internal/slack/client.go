@@ -117,6 +117,24 @@ func (c *APIClient) ListUserGroupMembers(ctx context.Context, teamID, userGroupI
 	return out.Users, nil
 }
 
+// MessageText calls reactions.get (requires reactions:read) and returns the text of the
+// message at messageTS. The text is only for the caller to read mentions from: never
+// log or store it.
+func (c *APIClient) MessageText(ctx context.Context, channelID, messageTS string) (string, error) {
+	form := url.Values{}
+	form.Set("channel", channelID)
+	form.Set("timestamp", messageTS)
+	var out struct {
+		Message struct {
+			Text string `json:"text"`
+		} `json:"message"`
+	}
+	if err := c.callForm(ctx, "reactions.get", form, &out); err != nil {
+		return "", err
+	}
+	return out.Message.Text, nil
+}
+
 type usersInfoResponse struct {
 	User struct {
 		RealName string `json:"real_name"`

@@ -93,4 +93,30 @@ func TestDynamoReactionStoreAndOverridesIntegration(t *testing.T) {
 	if mode, level, err := settings.GetChannelSettings(ctx, team, "C1"); err != nil || mode != "thread" || level != 5 {
 		t.Fatalf("emoji overrides must not disturb channel defaults: %s %d %v", mode, level, err)
 	}
+
+	mentionKarma := func() string {
+		ch, ws, err := settings.GetMentionKarma(ctx, team, "C1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ch + "/" + ws
+	}
+	if got := mentionKarma(); got != "/" {
+		t.Fatalf("mention karma should start unset, got %q", got)
+	}
+	for _, step := range []struct {
+		workspace bool
+		choice    string
+		want      string
+	}{{true, "off", "/off"}, {false, "on", "on/off"}, {false, "", "/off"}, {true, "", "/"}} {
+		if err := settings.SetMentionKarma(ctx, team, "C1", step.workspace, "U1", step.choice); err != nil {
+			t.Fatal(err)
+		}
+		if got := mentionKarma(); got != step.want {
+			t.Fatalf("mention karma = %q, want %q", got, step.want)
+		}
+	}
+	if ch, ws, err := settings.GetReactionOverrides(ctx, team, "C1"); err != nil || ws[3][0] != "partyparrot" || ch[-2][0] != "meh" {
+		t.Fatalf("mention karma must not disturb emoji overrides: channel=%v workspace=%v err=%v", ch, ws, err)
+	}
 }

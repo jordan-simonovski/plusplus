@@ -20,7 +20,7 @@ display_information:
 
     \r
 
-    Your strongest reaction on a message counts, and removing it takes the karma back. Every workspace and channel can swap in its own emojis, including custom ones, so in-jokes can become karma.\r
+    If the message mentions teammates, they get the karma instead of its author, so a reaction on \"thanks @alex\" goes to Alex. Your strongest reaction on a message counts, and removing it takes the karma back. Every workspace and channel can swap in its own emojis, including custom ones, so in-jokes can become karma.\r
 
     \r
 
@@ -50,6 +50,8 @@ display_information:
 
     /plusplus-settings emoji — see or change which emojis give karma in a channel or the whole workspace.\r
 
+    /plusplus-settings mentions on|off — choose whether a reaction's karma goes to the people a message mentions or to its author.\r
+
     /plusplus-settings snark <1–10> — set how much personality the bot's rejection and \"capped\" messages have, from dry and minimal (1) to maximum sass (10).\r
 
     Add \"help\" to any command (e.g. /plusplus-settings help) for usage instructions.\r
@@ -58,7 +60,7 @@ display_information:
 
     \r
 
-    PlusPlus is multi-workspace by design. Every workspace's data is isolated by team, and karma totals, leaderboards, and settings never cross between workspaces. Installation uses Slack's standard OAuth flow with CSRF-protected state, and your workspace's bot token is stored encrypted at rest. PlusPlus never reads channel history. It only sees reactions and messages that mention it, and requests just the scopes it needs to post replies and run its slash commands. Message text is processed in memory and never stored or logged.\r
+    PlusPlus is multi-workspace by design. Every workspace's data is isolated by team, and karma totals, leaderboards, and settings never cross between workspaces. Installation uses Slack's standard OAuth flow with CSRF-protected state, and your workspace's bot token is stored encrypted at rest. PlusPlus never reads channel history. It only sees reactions, messages that mention it, and the one message a karma reaction lands on, which it checks for mentions (you can switch that off per channel or workspace). It requests just the scopes it needs to post replies and run its slash commands. Message text is processed in memory and never stored or logged.\r
 
     \r
 
@@ -88,7 +90,7 @@ features:
     - command: /plusplus-settings
       url: https://api.pluspluskarma.dev/slack/commands
       description: Configure channel settings for PlusPlus.
-      usage_hint: "[reply_mode thread|channel] [snark 1-10] [emoji] [help]"
+      usage_hint: "[reply_mode thread|channel] [snark 1-10] [emoji] [mentions on|off] [help]"
       should_escape: false
 oauth_config:
   redirect_urls:
