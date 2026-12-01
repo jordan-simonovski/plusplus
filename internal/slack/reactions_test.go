@@ -298,8 +298,22 @@ func TestKarmaMessageStoreFailuresAreSafeToRetry(t *testing.T) {
 }
 
 type memOverrides struct {
-	channel, workspace                 domain.TierOverrides
-	channelMentions, workspaceMentions string
+	channel, workspace                   domain.TierOverrides
+	channelMentions, workspaceMentions   string
+	channelReactions, workspaceReactions string
+}
+
+func (m *memOverrides) GetReactionKarma(context.Context, string, string) (string, string, error) {
+	return m.channelReactions, m.workspaceReactions, nil
+}
+
+func (m *memOverrides) SetReactionKarma(_ context.Context, _, _ string, workspace bool, _, choice string) error {
+	if workspace {
+		m.workspaceReactions = choice
+	} else {
+		m.channelReactions = choice
+	}
+	return nil
 }
 
 func (m *memOverrides) GetMentionKarma(context.Context, string, string) (string, string, error) {
@@ -404,6 +418,46 @@ func TestReactionUndoUsesStoredTierAfterRemap(t *testing.T) {
 
 	if strings.Join(runs, ",") != "U2 +++++,U2 -----" {
 		t.Fatalf("remap must not mint karma, got %v", runs)
+	}
+}
+
+func TestReactionKarmaOffIgnoresNewReactionsButStillUndoesOldOnes(t *testing.T) {
+	var runs []string
+	store := &memOverrides{}
+	settings := NewReactionSettingsService(store)
+	web := &fakeWebClient{}
+	p := NewEventsProcessor(deltaRecorder{runs: &runs}, nil, nil, web).WithReactions(settings, memReactionState{}, 5)
+	ctx := context.Background()
+
+	sendReaction(t, p, "reaction_added", "U1", "U2", "fire") // +4 while on
+	if _, err := settings.SetReactionKarma(ctx, "T1", "C1", true, "U9", "off"); err != nil {
+		t.Fatal(err)
+	}
+	posted := len(web.posts)
+	sendReaction(t, p, "reaction_added", "U3", "U2", "trophy") // off: ignored, no reply
+	sendReaction(t, p, "reaction_removed", "U3", "U2", "trophy")
+	sendReaction(t, p, "reaction_removed", "U1", "U2", "fire") // still takes the +4 back
+	if strings.Join(runs, ",") != "U2 +++++,U2 -----" || len(web.posts) != posted {
+		t.Fatalf("off should ignore new reactions and stay quiet, got %v and %d new posts", runs, len(web.posts)-posted)
+	}
+
+	if _, err := settings.SetReactionKarma(ctx, "T1", "C1", false, "U9", "on"); err != nil { // the channel wins
+		t.Fatal(err)
+	}
+	sendReaction(t, p, "reaction_added", "U3", "U2", "clap")
+	if len(runs) != 3 {
+		t.Fatalf("a channel that turned reactions back on should give karma, got %v", runs)
+	}
+	if _, err := settings.SetReactionKarma(ctx, "T1", "C1", false, "U9", "maybe"); err == nil {
+		t.Fatal("a made-up choice should be refused")
+	}
+	settings.WithAdminCheck(fakeAdmins{})
+	if _, err := settings.SetReactionKarma(ctx, "T1", "C1", true, "U9", "on"); err == nil {
+		t.Fatal("only admins change the workspace setting")
+	}
+	store.channelReactions = "off"
+	if out, _ := settings.Describe(ctx, "T1", "C1"); out != domain.ReactionKarmaOffSummary {
+		t.Fatalf("the summary should say reactions are off, got %q", out)
 	}
 }
 

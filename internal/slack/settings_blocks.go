@@ -22,6 +22,7 @@ const (
 	actionEmojiInput    = "emoji_tier_input"   // Enter saves the typed emojis to the picked tier
 	actionEmojiReset    = "emoji_reset_button" // drops this channel's (or the workspace's) emojis
 	actionMentionKarma  = "mention_karma_radio"
+	actionReactionKarma = "reaction_karma_radio"
 	emojiScopeWorkspace = "workspace"
 )
 
@@ -29,22 +30,24 @@ const (
 type emojiDescriber interface {
 	Describe(ctx context.Context, teamID, channelID string) (string, error)
 	MentionKarmaEnabled(ctx context.Context, teamID, channelID string) (bool, error)
+	ReactionKarmaEnabled(ctx context.Context, teamID, channelID string) (bool, error)
 }
 
 // settingsPanel is what the settings panel shows.
 type settingsPanel struct {
-	channelID    string
-	mode         ReplyMode
-	snark        int
-	emojiSummary string // the channel's karma reactions; omitted when empty
-	canEditEmoji bool   // show the controls for changing karma reactions
-	mentionKarma string // domain.MentionKarmaOn or Off; the control is omitted when empty
-	notice       string // what just changed; omitted when empty
-	version      string
+	channelID     string
+	mode          ReplyMode
+	snark         int
+	emojiSummary  string // the channel's karma reactions; omitted when empty
+	canEditEmoji  bool   // show the controls for changing karma reactions
+	mentionKarma  string // domain.SwitchOn or Off; the control is omitted when empty
+	reactionKarma string // likewise
+	notice        string // what just changed; omitted when empty
+	version       string
 }
 
 // loadSettingsPanel reads a channel's current settings for the panel. The emoji summary
-// and the mention karma switch are extras: if one can't load, the panel opens without it.
+// and the two switches are extras: if one can't load, the panel opens without it.
 func loadSettingsPanel(ctx context.Context, settings ChannelSettingsProvider, reactions emojiDescriber, teamID, channelID, kind, version string) (settingsPanel, error) {
 	mode, snark, err := settings.GetChannelSettings(ctx, teamID, channelID)
 	if err != nil {
@@ -57,12 +60,17 @@ func loadSettingsPanel(ctx context.Context, settings ChannelSettingsProvider, re
 		} else {
 			slog.Warn("emoji summary unavailable for settings panel", "team", teamID, "kind", kind, "err", err)
 		}
-		if enabled, err := reactions.MentionKarmaEnabled(ctx, teamID, channelID); err != nil {
-			slog.Warn("mention karma setting unavailable for settings panel", "team", teamID, "kind", kind, "err", err)
-		} else if enabled {
-			panel.mentionKarma = domain.MentionKarmaOn
-		} else {
-			panel.mentionKarma = domain.MentionKarmaOff
+		for _, sw := range []struct {
+			enabled func(ctx context.Context, teamID, channelID string) (bool, error)
+			shown   *string
+		}{{reactions.MentionKarmaEnabled, &panel.mentionKarma}, {reactions.ReactionKarmaEnabled, &panel.reactionKarma}} {
+			if enabled, err := sw.enabled(ctx, teamID, channelID); err != nil {
+				slog.Warn("on/off setting unavailable for settings panel", "team", teamID, "kind", kind, "err", err)
+			} else if enabled {
+				*sw.shown = domain.SwitchOn
+			} else {
+				*sw.shown = domain.SwitchOff
+			}
 		}
 	}
 	return panel, nil
@@ -136,25 +144,11 @@ func settingsBlocks(p settingsPanel) []map[string]interface{} {
 	if p.canEditEmoji {
 		blocks = append(blocks, emojiEditBlocks()...)
 	}
+	if p.reactionKarma != "" {
+		blocks = append(blocks, switchBlocks(domain.ReactionKarmaPanelText, actionReactionKarma, "On", "Off", p.reactionKarma)...)
+	}
 	if p.mentionKarma != "" {
-		mentionOptions := []map[string]interface{}{
-			option("The people it mentions", domain.MentionKarmaOn),
-			option("Its author", domain.MentionKarmaOff),
-		}
-		mentionInitial := mentionOptions[0]
-		if p.mentionKarma == domain.MentionKarmaOff {
-			mentionInitial = mentionOptions[1]
-		}
-		blocks = append(blocks, map[string]interface{}{"type": "divider"}, map[string]interface{}{
-			"type": "section",
-			"text": mrkdwn(domain.MentionKarmaPanelText),
-			"accessory": map[string]interface{}{
-				"type":           "radio_buttons",
-				"action_id":      actionMentionKarma,
-				"options":        mentionOptions,
-				"initial_option": mentionInitial,
-			},
-		})
+		blocks = append(blocks, switchBlocks(domain.MentionKarmaPanelText, actionMentionKarma, "The people it mentions", "Its author", p.mentionKarma)...)
 	}
 
 	footer := fmt.Sprintf("PlusPlus v%s", p.version)
@@ -242,4 +236,23 @@ func mrkdwn(text string) map[string]interface{} {
 
 func mrkdwnSection(text string) map[string]interface{} {
 	return map[string]interface{}{"type": "section", "text": mrkdwn(text)}
+}
+
+// switchBlocks is a divider and an on/off radio pair showing the current choice.
+func switchBlocks(text, actionID, onLabel, offLabel, current string) []map[string]interface{} {
+	options := []map[string]interface{}{option(onLabel, domain.SwitchOn), option(offLabel, domain.SwitchOff)}
+	initial := options[0]
+	if current == domain.SwitchOff {
+		initial = options[1]
+	}
+	return []map[string]interface{}{{"type": "divider"}, {
+		"type": "section",
+		"text": mrkdwn(text),
+		"accessory": map[string]interface{}{
+			"type":           "radio_buttons",
+			"action_id":      actionID,
+			"options":        options,
+			"initial_option": initial,
+		},
+	}}
 }

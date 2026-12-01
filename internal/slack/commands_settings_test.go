@@ -82,6 +82,15 @@ func (r *recordingReactions) SetMentionKarma(_ context.Context, _, _ string, wor
 	return "mentions set", r.err
 }
 
+func (r *recordingReactions) ReactionKarmaEnabled(context.Context, string, string) (bool, error) {
+	return true, r.err
+}
+
+func (r *recordingReactions) SetReactionKarma(_ context.Context, _, _ string, workspace bool, _, choice string) (string, error) {
+	r.calls = append(r.calls, fmt.Sprintf("reactions workspace=%v %s", workspace, choice))
+	return "reactions set", r.err
+}
+
 func runSettings(t *testing.T, p *CommandsProcessor, text string) (int, string) {
 	t.Helper()
 	body := []byte("team_id=T1&channel_id=C1&user_id=U1&command=%2Fplusplus-settings&text=" + url.QueryEscape(text))
@@ -168,6 +177,9 @@ func TestSettingsMentionsCommand(t *testing.T) {
 		"a refusal is shown":    {text: "mentions maybe", err: &InputError{Msg: "not a choice"}, wantCalls: "mentions workspace=false maybe", wantText: "not a choice. Example"},
 		"a store error is calm": {text: "mentions off", err: errors.New("dynamo down"), wantCalls: "mentions workspace=false off", wantText: "Mention karma isn't available"},
 		"too many words":        {text: "mentions off please", wantText: "PlusPlus help"},
+		"reactions status":      {text: "reactions", wantText: "Reaction karma is on in this channel"},
+		"reactions off":         {text: "reactions workspace off", wantCalls: "reactions workspace=true off", wantText: "reactions set"},
+		"reactions store error": {text: "reactions off", err: errors.New("dynamo down"), wantCalls: "reactions workspace=false off", wantText: "Reaction karma isn't available"},
 		"workspace alone":       {text: "mentions workspace", wantText: "PlusPlus help"},
 	}
 	for name, tc := range cases {

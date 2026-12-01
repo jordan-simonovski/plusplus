@@ -318,6 +318,15 @@ variable or IAM permission.
 - The settings table gains an optional `mention_karma` attribute, written the first
   time someone changes the setting. Existing rows need no migration.
 
+## Upgrading to the reaction karma switch
+
+Reaction karma can now be turned off for a channel or the whole workspace with
+`/plusplus-settings reactions [workspace] on|off|default`, or on the settings panel.
+It stays on unless someone turns it off, so nothing changes when you pull the image,
+and there is no new scope, event, environment variable or IAM permission. The settings
+table gains an optional `reaction_karma` attribute, written the first time someone
+changes the setting. Existing rows need no migration.
+
 ## Upgrading to uninstall cleanup
 
 When a workspace removes the app, PlusPlus now deletes that workspace's stored bot

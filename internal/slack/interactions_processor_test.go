@@ -203,6 +203,10 @@ func TestInteractionsChangeKarmaReactions(t *testing.T) {
 			wantCalls: "describe", wantNotice: "That isn't a mention karma setting."},
 		"a failed mention karma change is a 500": {payload: panelAction(actionMentionKarma, "on", hook), err: errors.New("dynamo down"), wantCode: http.StatusInternalServerError,
 			wantCalls: "mentions workspace=false on"},
+		"reaction karma off for the channel": {payload: panelAction(actionReactionKarma, "off", hook), wantCode: http.StatusOK,
+			wantCalls: "reactions workspace=false off,describe", wantNotice: "reactions set"},
+		"a made-up reaction karma choice is refused": {payload: panelAction(actionReactionKarma, "default", hook), wantCode: http.StatusOK,
+			wantCalls: "describe", wantNotice: "That isn't a reaction karma setting."},
 		"picking a tier alone does nothing":      {payload: emojiAction(actionEmojiTier, "", "5", false), wantCode: http.StatusOK},
 		"ticking the workspace box does nothing": {payload: emojiAction(actionEmojiScope, "", "", true), wantCode: http.StatusOK},
 	}

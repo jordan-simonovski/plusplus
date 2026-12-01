@@ -21,7 +21,7 @@ features:
     - command: /plusplus-settings
       url: https://<your-host>/slack/commands
       description: Configure channel settings for PlusPlus.
-      usage_hint: "[reply_mode thread|channel] [snark 1-10] [emoji] [mentions on|off] [help]"
+      usage_hint: "[reply_mode thread|channel] [snark 1-10] [emoji] [reactions on|off] [mentions on|off] [help]"
       should_escape: false
 oauth_config:
   redirect_urls:

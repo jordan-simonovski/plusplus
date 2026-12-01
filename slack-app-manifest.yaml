@@ -50,6 +50,8 @@ display_information:
 
     /plusplus-settings emoji — see or change which emojis give karma in a channel or the whole workspace.\r
 
+    /plusplus-settings reactions on|off — turn reaction karma off in a channel, or the whole workspace, where it gets noisy.\r
+
     /plusplus-settings mentions on|off — choose whether a reaction's karma goes to the people a message mentions or to its author.\r
 
     /plusplus-settings snark <1–10> — set how much personality the bot's rejection and \"capped\" messages have, from dry and minimal (1) to maximum sass (10).\r
@@ -90,7 +92,7 @@ features:
     - command: /plusplus-settings
       url: https://api.pluspluskarma.dev/slack/commands
       description: Configure channel settings for PlusPlus.
-      usage_hint: "[reply_mode thread|channel] [snark 1-10] [emoji] [mentions on|off] [help]"
+      usage_hint: "[reply_mode thread|channel] [snark 1-10] [emoji] [reactions on|off] [mentions on|off] [help]"
       should_escape: false
 oauth_config:
   redirect_urls:

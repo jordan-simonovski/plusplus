@@ -82,17 +82,20 @@ func TestSettingsBlocksEmojiControlsOnlyWhenEditable(t *testing.T) {
 }
 
 func TestSettingsBlocksMentionKarmaControl(t *testing.T) {
-	shown := func(p settingsPanel) string {
+	shown := func(p settingsPanel, action string) string {
 		for _, b := range settingsBlocks(p) {
-			if acc, ok := b["accessory"].(map[string]interface{}); ok && acc["action_id"] == actionMentionKarma {
+			if acc, ok := b["accessory"].(map[string]interface{}); ok && acc["action_id"] == action {
 				return acc["initial_option"].(map[string]interface{})["value"].(string)
 			}
 		}
 		return ""
 	}
 	for _, want := range []string{"on", "off", ""} { // empty: the setting couldn't load, so no control
-		if got := shown(settingsPanel{mentionKarma: want}); got != want {
+		if got := shown(settingsPanel{mentionKarma: want}, actionMentionKarma); got != want {
 			t.Fatalf("panel shows mention karma %q, want %q", got, want)
+		}
+		if got := shown(settingsPanel{reactionKarma: want}, actionReactionKarma); got != want {
+			t.Fatalf("panel shows reaction karma %q, want %q", got, want)
 		}
 	}
 }
