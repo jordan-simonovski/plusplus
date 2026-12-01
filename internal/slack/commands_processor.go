@@ -286,6 +286,7 @@ func (p *CommandsProcessor) respondSwitch(w http.ResponseWriter, r *http.Request
 	enabled func(ctx context.Context, teamID, channelID string) (bool, error),
 	set func(ctx context.Context, teamID, channelID string, workspace bool, actorUserID, choice string) (string, error),
 	status func(bool) string, example, unavailable string) {
+	setting := strings.Fields(payload.Text)[0] // "mentions" or "reactions": the caller matched it
 	workspace := len(args) > 0 && args[0] == "workspace"
 	if workspace {
 		args = args[1:]
@@ -310,7 +311,7 @@ func (p *CommandsProcessor) respondSwitch(w http.ResponseWriter, r *http.Request
 	case errors.As(err, &input):
 		msg = input.Msg + example
 	case err != nil:
-		slog.Warn("on/off setting failed", "team", payload.TeamID, "kind", payload.Command, "err", err)
+		slog.Warn("on/off setting failed", "team", payload.TeamID, "kind", payload.Command, "setting", setting, "err", err)
 		msg = unavailable
 	}
 	writeJSON(w, http.StatusOK, MessageResponse{ResponseType: "ephemeral", Text: msg})

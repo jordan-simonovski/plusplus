@@ -179,6 +179,7 @@ func TestSettingsMentionsCommand(t *testing.T) {
 		"too many words":        {text: "mentions off please", wantText: "PlusPlus help"},
 		"reactions status":      {text: "reactions", wantText: "Reaction karma is on in this channel"},
 		"reactions off":         {text: "reactions workspace off", wantCalls: "reactions workspace=true off", wantText: "reactions set"},
+		"reactions refusal":     {text: "reactions maybe", err: &InputError{Msg: "not a choice"}, wantCalls: "reactions workspace=false maybe", wantText: "not a choice. Example: `/plusplus-settings reactions off`"},
 		"reactions store error": {text: "reactions off", err: errors.New("dynamo down"), wantCalls: "reactions workspace=false off", wantText: "Reaction karma isn't available"},
 		"workspace alone":       {text: "mentions workspace", wantText: "PlusPlus help"},
 	}

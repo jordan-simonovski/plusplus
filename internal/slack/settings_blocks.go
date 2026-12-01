@@ -61,11 +61,12 @@ func loadSettingsPanel(ctx context.Context, settings ChannelSettingsProvider, re
 			slog.Warn("emoji summary unavailable for settings panel", "team", teamID, "kind", kind, "err", err)
 		}
 		for _, sw := range []struct {
+			name    string
 			enabled func(ctx context.Context, teamID, channelID string) (bool, error)
 			shown   *string
-		}{{reactions.MentionKarmaEnabled, &panel.mentionKarma}, {reactions.ReactionKarmaEnabled, &panel.reactionKarma}} {
+		}{{"mentions", reactions.MentionKarmaEnabled, &panel.mentionKarma}, {"reactions", reactions.ReactionKarmaEnabled, &panel.reactionKarma}} {
 			if enabled, err := sw.enabled(ctx, teamID, channelID); err != nil {
-				slog.Warn("on/off setting unavailable for settings panel", "team", teamID, "kind", kind, "err", err)
+				slog.Warn("on/off setting unavailable for settings panel", "team", teamID, "kind", kind, "setting", sw.name, "err", err)
 			} else if enabled {
 				*sw.shown = domain.SwitchOn
 			} else {

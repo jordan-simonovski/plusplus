@@ -88,13 +88,16 @@ func (s *ReactionSettingsService) ReactionTiers(ctx context.Context, teamID, cha
 }
 
 func (s *ReactionSettingsService) Describe(ctx context.Context, teamID, channelID string) (string, error) {
-	tiers, err := s.ReactionTiers(ctx, teamID, channelID)
+	if enabled, err := s.ReactionKarmaEnabled(ctx, teamID, channelID); err != nil {
+		return "", err
+	} else if !enabled {
+		return domain.ReactionKarmaOffSummary, nil
+	}
+	channel, workspace, err := s.store.GetReactionOverrides(ctx, teamID, channelID)
 	if err != nil {
 		return "", err
 	}
-	if len(tiers) == 0 {
-		return domain.ReactionKarmaOffSummary, nil
-	}
+	tiers := domain.ResolveReactionTiers(workspace, channel)
 	return "*Karma reactions*\nReact to a message to give or take karma:\n" + domain.FormatReactionTiers(tiers) +
 		"\nUse your own with `/plusplus-settings emoji <tier> :emoji:`. Workspace admins can add `workspace` before the tier to change it everywhere.", nil
 }

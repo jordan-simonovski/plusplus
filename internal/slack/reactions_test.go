@@ -301,10 +301,11 @@ type memOverrides struct {
 	channel, workspace                   domain.TierOverrides
 	channelMentions, workspaceMentions   string
 	channelReactions, workspaceReactions string
+	reactionsErr                         error
 }
 
 func (m *memOverrides) GetReactionKarma(context.Context, string, string) (string, string, error) {
-	return m.channelReactions, m.workspaceReactions, nil
+	return m.channelReactions, m.workspaceReactions, m.reactionsErr
 }
 
 func (m *memOverrides) SetReactionKarma(_ context.Context, _, _ string, workspace bool, _, choice string) error {
@@ -458,6 +459,33 @@ func TestReactionKarmaOffIgnoresNewReactionsButStillUndoesOldOnes(t *testing.T) 
 	store.channelReactions = "off"
 	if out, _ := settings.Describe(ctx, "T1", "C1"); out != domain.ReactionKarmaOffSummary {
 		t.Fatalf("the summary should say reactions are off, got %q", out)
+	}
+}
+
+func TestReactionKarmaSwitchReadFailureGivesNothingAndIsRetried(t *testing.T) {
+	var runs []string
+	store := &memOverrides{reactionsErr: errors.New("dynamo down")}
+	state := memReactionState{}
+	p := NewEventsProcessor(deltaRecorder{runs: &runs}, nil, nil, &fakeWebClient{}).WithReactions(NewReactionSettingsService(store), state, 5)
+
+	if code := sendReaction(t, p, "reaction_added", "U1", "U2", "fire"); code != http.StatusInternalServerError || len(runs) != 0 || len(state) != 0 {
+		t.Fatalf("an unreadable switch should fail the event untouched, got %d, karma %v, state %v", code, runs, state)
+	}
+	store.reactionsErr = nil
+	if sendReaction(t, p, "reaction_added", "U1", "U2", "fire"); len(runs) != 1 { // Slack's retry
+		t.Fatalf("the retry should give the karma once, got %v", runs)
+	}
+}
+
+func TestSettingsPanelLoadsEachSwitchSeparately(t *testing.T) {
+	store := &memOverrides{channelReactions: "off", workspaceMentions: "on"}
+	panel, err := loadSettingsPanel(context.Background(), &recordingSettings{}, NewReactionSettingsService(store), "T1", "C1", "test", "1")
+	if err != nil || panel.reactionKarma != "off" || panel.mentionKarma != "on" || panel.emojiSummary != domain.ReactionKarmaOffSummary {
+		t.Fatalf("panel = reactions %q mentions %q summary %q err %v", panel.reactionKarma, panel.mentionKarma, panel.emojiSummary, err)
+	}
+	store.reactionsErr = errors.New("dynamo down")
+	if panel, err = loadSettingsPanel(context.Background(), &recordingSettings{}, NewReactionSettingsService(store), "T1", "C1", "test", "1"); err != nil || panel.reactionKarma != "" || panel.mentionKarma != "on" {
+		t.Fatalf("an unreadable switch should only drop its own control, got reactions %q mentions %q err %v", panel.reactionKarma, panel.mentionKarma, err)
 	}
 }
 
