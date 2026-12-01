@@ -1,7 +1,7 @@
 # Builder runs natively on the build host (BUILDPLATFORM) and cross-compiles to
 # the requested target. CGO is disabled, so this is a pure Go cross-compile with
 # no emulation — fast even when building arm64 on an amd64 runner.
-FROM --platform=$BUILDPLATFORM golang:1.27.0-alpine@sha256:4c9fe60190a2a3350ddc51de80d0224b8a6698d12bdfc999fee45ea9d6c46dbc AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS builder
 
 WORKDIR /app
 
