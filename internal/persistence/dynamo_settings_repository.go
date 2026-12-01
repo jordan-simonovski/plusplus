@@ -208,23 +208,43 @@ func (r *DynamoSettingsRepository) getReactionOverrides(ctx context.Context, tea
 	return overrides, nil
 }
 
-const attrMentionKarma = "mention_karma"
+const (
+	attrMentionKarma  = "mention_karma"
+	attrReactionKarma = "reaction_karma"
+)
 
 // GetMentionKarma returns the mention karma choices stored for the channel and for the
 // workspace, empty where none was made.
 func (r *DynamoSettingsRepository) GetMentionKarma(ctx context.Context, teamID, channelID string) (channel, workspace string, err error) {
-	if channel, err = r.getMentionKarma(ctx, teamID, channelID); err != nil {
-		return "", "", err
-	}
-	if workspace, err = r.getMentionKarma(ctx, teamID, workspaceSettingsID); err != nil {
-		return "", "", err
-	}
-	return channel, workspace, nil
+	return r.getSwitch(ctx, teamID, channelID, attrMentionKarma)
 }
 
 // SetMentionKarma stores the choice for a channel, or for the workspace when workspace
 // is true. An empty choice clears it.
 func (r *DynamoSettingsRepository) SetMentionKarma(ctx context.Context, teamID, channelID string, workspace bool, actorUserID, choice string) error {
+	return r.setSwitch(ctx, teamID, channelID, workspace, actorUserID, attrMentionKarma, choice)
+}
+
+// GetReactionKarma and SetReactionKarma do the same for whether reactions move karma.
+func (r *DynamoSettingsRepository) GetReactionKarma(ctx context.Context, teamID, channelID string) (channel, workspace string, err error) {
+	return r.getSwitch(ctx, teamID, channelID, attrReactionKarma)
+}
+
+func (r *DynamoSettingsRepository) SetReactionKarma(ctx context.Context, teamID, channelID string, workspace bool, actorUserID, choice string) error {
+	return r.setSwitch(ctx, teamID, channelID, workspace, actorUserID, attrReactionKarma, choice)
+}
+
+func (r *DynamoSettingsRepository) getSwitch(ctx context.Context, teamID, channelID, attr string) (channel, workspace string, err error) {
+	if channel, err = r.getSwitchAt(ctx, teamID, channelID, attr); err != nil {
+		return "", "", err
+	}
+	if workspace, err = r.getSwitchAt(ctx, teamID, workspaceSettingsID, attr); err != nil {
+		return "", "", err
+	}
+	return channel, workspace, nil
+}
+
+func (r *DynamoSettingsRepository) setSwitch(ctx context.Context, teamID, channelID string, workspace bool, actorUserID, attr, choice string) error {
 	scope := channelID
 	if workspace {
 		scope = workspaceSettingsID
@@ -244,30 +264,30 @@ func (r *DynamoSettingsRepository) SetMentionKarma(ctx context.Context, teamID, 
 		Key:              r.key(teamID, scope),
 		UpdateExpression: aws.String(update),
 		ExpressionAttributeNames: map[string]string{
-			"#choice": attrMentionKarma,
+			"#choice": attr,
 			"#by":     attrUpdatedBy,
 			"#at":     attrUpdatedAt,
 		},
 		ExpressionAttributeValues: values,
 	})
 	if err != nil {
-		return fmt.Errorf("set mention karma: %w", err)
+		return fmt.Errorf("set %s: %w", attr, err)
 	}
 	return nil
 }
 
-func (r *DynamoSettingsRepository) getMentionKarma(ctx context.Context, teamID, scope string) (string, error) {
+func (r *DynamoSettingsRepository) getSwitchAt(ctx context.Context, teamID, scope, attr string) (string, error) {
 	out, err := r.client.GetItem(ctx, &dynamodb.GetItemInput{
 		TableName:                aws.String(r.table),
 		Key:                      r.key(teamID, scope),
 		ProjectionExpression:     aws.String("#choice"),
-		ExpressionAttributeNames: map[string]string{"#choice": attrMentionKarma},
+		ExpressionAttributeNames: map[string]string{"#choice": attr},
 	})
 	if err != nil {
-		return "", fmt.Errorf("get mention karma: %w", err)
+		return "", fmt.Errorf("get %s: %w", attr, err)
 	}
-	if attr, ok := out.Item[attrMentionKarma].(*types.AttributeValueMemberS); ok {
-		return attr.Value, nil
+	if v, ok := out.Item[attr].(*types.AttributeValueMemberS); ok {
+		return v.Value, nil
 	}
 	return "", nil
 }

@@ -89,19 +89,19 @@ func FormatGroupTooLarge(size, limit int) string {
 	return fmt.Sprintf("That user group has %d people, and group karma works for groups of up to %d. Give karma to people individually instead.", size, limit)
 }
 
-// MentionKarmaOn and MentionKarmaOff are the stored choices for mention karma: whether a
-// karma-giving reaction to a message that mentions people credits them instead of the author.
+// SwitchOn and SwitchOff are the stored choices for the on/off settings (mention karma,
+// reaction karma).
 const (
-	MentionKarmaOn  = "on"
-	MentionKarmaOff = "off"
+	SwitchOn  = "on"
+	SwitchOff = "off"
 )
 
-// MentionKarmaEnabled resolves the setting: the channel's choice wins, then the
+// SwitchEnabled resolves an on/off setting: the channel's choice wins, then the
 // workspace's, and with neither it is on.
-func MentionKarmaEnabled(channel, workspace string) bool {
+func SwitchEnabled(channel, workspace string) bool {
 	for _, choice := range []string{channel, workspace} {
-		if choice == MentionKarmaOn || choice == MentionKarmaOff {
-			return choice == MentionKarmaOn
+		if choice == SwitchOn || choice == SwitchOff {
+			return choice == SwitchOn
 		}
 	}
 	return true
@@ -118,19 +118,23 @@ func FormatMentionKarmaStatus(enabled bool) string {
 	return "Mention karma is off in this channel: karma reactions go to the message's author. Turn it on with `/plusplus-settings mentions on`."
 }
 
-// FormatMentionKarmaChanged confirms a mention karma change. choice is MentionKarmaOn,
-// MentionKarmaOff, or empty when the channel (or workspace) went back to following the
+// FormatMentionKarmaChanged confirms a mention karma change. choice is SwitchOn,
+// SwitchOff, or empty when the channel (or workspace) went back to following the
 // level above it.
 func FormatMentionKarmaChanged(choice string, workspace bool) string {
+	return formatSwitchChanged("Mention karma", choice, workspace)
+}
+
+func formatSwitchChanged(name, choice string, workspace bool) string {
 	switch {
 	case choice == "" && workspace:
-		return "Mention karma for this workspace is back to the default (on). Channels with their own setting keep it."
+		return name + " for this workspace is back to the default (on). Channels with their own setting keep it."
 	case choice == "":
-		return "Mention karma in this channel now follows the workspace setting."
+		return name + " in this channel now follows the workspace setting."
 	case workspace:
-		return fmt.Sprintf("Mention karma is now %s for this workspace. Channels with their own setting keep it.", choice)
+		return fmt.Sprintf("%s is now %s for this workspace. Channels with their own setting keep it.", name, choice)
 	}
-	return fmt.Sprintf("Mention karma is now %s in this channel.", choice)
+	return fmt.Sprintf("%s is now %s in this channel.", name, choice)
 }
 
 // Mention karma copy for the slash command and the settings panel.
@@ -139,4 +143,28 @@ const (
 	MentionKarmaUnavailable = "Mention karma isn't available just now. Please try again."
 	MentionKarmaExample     = ". Example: `/plusplus-settings mentions off`."
 	MentionKarmaPanelText   = "*Mention karma*\nWho gets the karma when a reaction gives karma on a message that mentions people. Reactions that take karma away always land on the author. Admins can set it for the whole workspace with `/plusplus-settings mentions workspace on|off`."
+)
+
+// FormatReactionKarmaStatus says whether reactions move karma in a channel.
+func FormatReactionKarmaStatus(enabled bool) string {
+	if enabled {
+		return "Reaction karma is on in this channel: karma emojis give and take karma. Turn it off with `/plusplus-settings reactions off`."
+	}
+	return "Reaction karma is off in this channel: reactions don't change karma and the bot doesn't reply to them. Turn it on with `/plusplus-settings reactions on`."
+}
+
+// FormatReactionKarmaChanged confirms a reaction karma change; choice is as for
+// FormatMentionKarmaChanged.
+func FormatReactionKarmaChanged(choice string, workspace bool) string {
+	return formatSwitchChanged("Reaction karma", choice, workspace)
+}
+
+// Reaction karma copy for the slash command and the settings panel.
+const (
+	ReactionKarmaBadChoice      = "reaction karma is `on`, `off` or `default`"
+	ReactionKarmaPanelBadChoice = "That isn't a reaction karma setting."
+	ReactionKarmaUnavailable    = "Reaction karma isn't available just now. Please try again."
+	ReactionKarmaExample        = ". Example: `/plusplus-settings reactions off`."
+	ReactionKarmaPanelText      = "*Reaction karma*\nWhether emoji reactions give and take karma in this channel. Typed karma (`@plusplus @sam ++`) works either way. Admins can set it for the whole workspace with `/plusplus-settings reactions workspace on|off`."
+	ReactionKarmaOffSummary     = "*Karma reactions*\nReaction karma is off in this channel, so reactions don't change karma. Turn it on with `/plusplus-settings reactions on`."
 )

@@ -24,13 +24,16 @@ type SettingsCommandService interface {
 	GetChannelSettings(ctx context.Context, teamID string, channelID string) (ReplyMode, int, error)
 }
 
-// ReactionSettingsCommands edits the emoji -> karma tier maps and the mention karma switch.
+// ReactionSettingsCommands edits the emoji -> karma tier maps and the reaction karma and
+// mention karma switches.
 type ReactionSettingsCommands interface {
 	Describe(ctx context.Context, teamID, channelID string) (string, error)
 	SetTier(ctx context.Context, teamID, channelID string, workspace bool, actorUserID, tier string, emojis []string) (string, error)
 	Reset(ctx context.Context, teamID, channelID string, workspace bool, actorUserID string) (string, error)
 	MentionKarmaEnabled(ctx context.Context, teamID, channelID string) (bool, error)
 	SetMentionKarma(ctx context.Context, teamID, channelID string, workspace bool, actorUserID, choice string) (string, error)
+	ReactionKarmaEnabled(ctx context.Context, teamID, channelID string) (bool, error)
+	SetReactionKarma(ctx context.Context, teamID, channelID string, workspace bool, actorUserID, choice string) (string, error)
 }
 
 type CommandsProcessor struct {
@@ -40,7 +43,7 @@ type CommandsProcessor struct {
 	version         string
 }
 
-// WithReactionSettings enables `/plusplus-settings emoji ...` and `/plusplus-settings mentions ...`.
+// WithReactionSettings enables `/plusplus-settings emoji ...`, `reactions ...` and `mentions ...`.
 func (p *CommandsProcessor) WithReactionSettings(reactions ReactionSettingsCommands) *CommandsProcessor {
 	p.reactions = reactions
 	return p
@@ -89,6 +92,7 @@ var usageText = fmt.Sprintf(
 		"• `/plusplus-settings snark <%d–%d>` — how sassy the bot is\n"+
 		"• React to a message to give its author karma: 👏 +1, 🙌 +2, ⭐ +3, 🔥 +4, 🏆 +5 (🙄 👎 🤡 💩 🗑️ take 1–5 away). On a `@plusplus @sam ++` message, sam gets it\n"+
 		"• React to a message that mentions people and they get the karma instead of its author (reactions that take karma away still land on the author). `/plusplus-settings mentions [workspace] on|off|default` switches that for this channel; `workspace` is for admins\n"+
+		"• Reactions too noisy? `/plusplus-settings reactions [workspace] on|off|default` switches reaction karma for this channel; `workspace` is for admins\n"+
 		"• `/plusplus-settings emoji` — see this channel's karma reactions\n"+
 		"• `/plusplus-settings emoji [workspace] <tier> :emoji:` — use your own emoji for a tier (-5 to 5); `workspace` is for admins\n"+
 		"• `/plusplus-settings emoji [workspace] reset` — go back to the defaults\n"+
@@ -156,7 +160,14 @@ func (p *CommandsProcessor) respondSettings(w http.ResponseWriter, r *http.Reque
 	}
 
 	if parts[0] == "mentions" && p.reactions != nil {
-		p.respondMentions(w, r, payload, parts[1:])
+		p.respondSwitch(w, r, payload, parts[1:], p.reactions.MentionKarmaEnabled, p.reactions.SetMentionKarma,
+			domain.FormatMentionKarmaStatus, domain.MentionKarmaExample, domain.MentionKarmaUnavailable)
+		return
+	}
+
+	if parts[0] == "reactions" && p.reactions != nil {
+		p.respondSwitch(w, r, payload, parts[1:], p.reactions.ReactionKarmaEnabled, p.reactions.SetReactionKarma,
+			domain.FormatReactionKarmaStatus, domain.ReactionKarmaExample, domain.ReactionKarmaUnavailable)
 		return
 	}
 
@@ -270,8 +281,12 @@ func (p *CommandsProcessor) respondEmoji(w http.ResponseWriter, r *http.Request,
 	writeJSON(w, http.StatusOK, MessageResponse{ResponseType: "ephemeral", Text: msg})
 }
 
-// respondMentions handles `/plusplus-settings mentions [[workspace] on|off|default]`.
-func (p *CommandsProcessor) respondMentions(w http.ResponseWriter, r *http.Request, payload SlashCommandPayload, args []string) {
+// respondSwitch handles `/plusplus-settings mentions|reactions [[workspace] on|off|default]`.
+func (p *CommandsProcessor) respondSwitch(w http.ResponseWriter, r *http.Request, payload SlashCommandPayload, args []string,
+	enabled func(ctx context.Context, teamID, channelID string) (bool, error),
+	set func(ctx context.Context, teamID, channelID string, workspace bool, actorUserID, choice string) (string, error),
+	status func(bool) string, example, unavailable string) {
+	setting := strings.Fields(payload.Text)[0] // "mentions" or "reactions": the caller matched it
 	workspace := len(args) > 0 && args[0] == "workspace"
 	if workspace {
 		args = args[1:]
@@ -281,12 +296,12 @@ func (p *CommandsProcessor) respondMentions(w http.ResponseWriter, r *http.Reque
 	var err error
 	switch {
 	case len(args) == 0 && !workspace:
-		var enabled bool
-		if enabled, err = p.reactions.MentionKarmaEnabled(r.Context(), payload.TeamID, payload.ChannelID); err == nil {
-			msg = domain.FormatMentionKarmaStatus(enabled)
+		var on bool
+		if on, err = enabled(r.Context(), payload.TeamID, payload.ChannelID); err == nil {
+			msg = status(on)
 		}
 	case len(args) == 1:
-		msg, err = p.reactions.SetMentionKarma(r.Context(), payload.TeamID, payload.ChannelID, workspace, payload.UserID, args[0])
+		msg, err = set(r.Context(), payload.TeamID, payload.ChannelID, workspace, payload.UserID, args[0])
 	default:
 		respondUsage(w, payload.Command)
 		return
@@ -294,10 +309,10 @@ func (p *CommandsProcessor) respondMentions(w http.ResponseWriter, r *http.Reque
 	var input *InputError
 	switch {
 	case errors.As(err, &input):
-		msg = input.Msg + domain.MentionKarmaExample
+		msg = input.Msg + example
 	case err != nil:
-		slog.Warn("mention karma settings failed", "team", payload.TeamID, "kind", payload.Command, "err", err)
-		msg = domain.MentionKarmaUnavailable
+		slog.Warn("on/off setting failed", "team", payload.TeamID, "kind", payload.Command, "setting", setting, "err", err)
+		msg = unavailable
 	}
 	writeJSON(w, http.StatusOK, MessageResponse{ResponseType: "ephemeral", Text: msg})
 }

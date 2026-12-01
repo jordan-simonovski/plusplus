@@ -57,7 +57,8 @@ Reactions take the same route through `handleReaction`, with per-reactor state i
 A reaction credits the people a typed karma message credited, otherwise its author. With
 mention karma on (switchable per channel or workspace), what a reaction gives goes to the
 people the message mentions instead, read with `reactions.get`; what it takes away still
-comes from the author. See `reactionTargets`.
+comes from the author. See `reactionTargets`. Reaction karma can be switched off per
+channel or workspace; then new reactions are ignored, and removals still undo.
 
 ## Rules that must hold
 
@@ -81,7 +82,7 @@ say so instead of working around it.
    `karma_total`, so a bookkeeping row with that attribute would appear on leaderboards.
 6. **Reactions are symmetric.** A removed reaction takes back the tier that was stored
    when it was added, from the people it was given to, even if the emoji mapping, the
-   message or the mention karma setting changed in between.
+   message, the mention karma setting or the reaction karma switch changed in between.
 7. **Slack retries must not double-apply.** Slack re-delivers an event when it gets no
    2xx response within three seconds. Any new event handling has to be safe to receive
    twice.

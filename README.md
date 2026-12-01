@@ -15,6 +15,7 @@ a little snark. It's written in Go and runs as a single container backed by Dyna
   - `/plusplus-settings reply_mode thread|channel`
   - `/plusplus-settings emoji [workspace] [<tier> :emoji: | reset]`
   - `/plusplus-settings mentions [workspace] on|off|default`
+  - `/plusplus-settings reactions [workspace] on|off|default` (turn reaction karma off where it is too noisy)
   - Add `help` (or anything unknown) to either command for usage.
 - DynamoDB storage with workspace (`team_id`) isolation.
 

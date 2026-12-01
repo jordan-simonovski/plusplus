@@ -91,16 +91,20 @@ func (p *InteractionsProcessor) HandleInteraction(w http.ResponseWriter, r *http
 				http.Error(w, "failed to update settings", http.StatusInternalServerError)
 				return
 			}
-		case actionMentionKarma:
+		case actionMentionKarma, actionReactionKarma:
 			if p.reactions == nil {
 				continue
 			}
-			if value != domain.MentionKarmaOn && value != domain.MentionKarmaOff {
-				notice = domain.MentionKarmaPanelBadChoice
+			set, bad := p.reactions.SetMentionKarma, domain.MentionKarmaPanelBadChoice
+			if action.ActionID == actionReactionKarma {
+				set, bad = p.reactions.SetReactionKarma, domain.ReactionKarmaPanelBadChoice
+			}
+			if value != domain.SwitchOn && value != domain.SwitchOff {
+				notice = bad
 				continue
 			}
-			if notice, err = p.reactions.SetMentionKarma(ctx, team, channel, false, user, value); err != nil {
-				slog.Error("update mention karma failed", "team", team, "kind", "interaction", "err", err)
+			if notice, err = set(ctx, team, channel, false, user, value); err != nil {
+				slog.Error("update on/off setting failed", "team", team, "kind", "interaction", "action", action.ActionID, "err", err)
 				http.Error(w, "failed to update settings", http.StatusInternalServerError)
 				return
 			}

@@ -116,6 +116,12 @@ func TestDynamoReactionStoreAndOverridesIntegration(t *testing.T) {
 			t.Fatalf("mention karma = %q, want %q", got, step.want)
 		}
 	}
+	if err := settings.SetReactionKarma(ctx, team, "C1", true, "U1", "off"); err != nil {
+		t.Fatal(err)
+	}
+	if ch, ws, err := settings.GetReactionKarma(ctx, team, "C1"); err != nil || ch+"/"+ws != "/off" || mentionKarma() != "/" {
+		t.Fatalf("reaction karma should be stored apart from mention karma: %q/%q %v, mention karma %q", ch, ws, err, mentionKarma())
+	}
 	if ch, ws, err := settings.GetReactionOverrides(ctx, team, "C1"); err != nil || ws[3][0] != "partyparrot" || ch[-2][0] != "meh" {
 		t.Fatalf("mention karma must not disturb emoji overrides: channel=%v workspace=%v err=%v", ch, ws, err)
 	}
